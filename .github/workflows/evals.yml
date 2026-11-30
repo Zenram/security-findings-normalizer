@@ -1,0 +1,88 @@
+# RAG eval gate (Part 2 Step 4).
+# Two jobs:
+#   offline      - tests, ingest, testset lint. No key, no cost. Runs automatically.
+#   judged-gate  - judged evals + gate against evals/baseline.json (calls Gemini,
+#                  costs money). Waits for manual approval before it starts.
+#
+# Approval comes from the `eval-gate` Environment. Configure it once in
+# Settings -> Environments -> eval-gate -> Required reviewers. If the environment
+# has no required reviewers, judged-gate runs immediately with no approval.
+#
+# Key: GEMINI_API_KEY (billing enabled). Preferably store it as an *environment*
+# secret on `eval-gate` so it is only released after approval.
+name: evals
+
+on:
+  pull_request:
+    paths:
+      - "src/rag/**"
+      - "prompts/rag_answer_*.md"
+      - "prompts/judge_*.md"
+      - "prompts/faithfulness_*.md"
+      - "evals/**"
+      - "requirements.txt"
+      - ".github/workflows/evals.yml"
+  push:
+    branches: [part-2-rag, master]
+    paths:
+      - "src/rag/**"
+      - "evals/**"
+      - "prompts/rag_answer_*.md"
+  workflow_dispatch: {}
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"      # onnxruntime/fastembed have no 3.14/3.15 wheel yet
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Unit tests (offline, free)
+        run: python -m pytest -q
+
+      - name: Build the chunk index input (offline, free)
+        run: python main.py --ingest
+
+      - name: Lint the testset (offline, free)
+        run: python main.py --evals --lint
+
+  judged-gate:
+    needs: offline
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: eval-gate            # pauses here until a required reviewer approves
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Build the chunk index input
+        run: python main.py --ingest
+
+      - name: Judged evals + gate (uses GEMINI_API_KEY)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python main.py --evals --judge --gate
+
+      - name: Upload eval report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-metrics
+          path: evals/results/eval_metrics.json

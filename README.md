@@ -1,145 +1,133 @@
 # Security Findings Normalizer
 
-Part 1 (Extraction) of a 4-part AI Engineering capstone. Turns "dirty" security
-texts (team reports, CNAPP/ASPM alert exports, open-source scanner output) into
-valid structured JSON against one canonical schema, and proves — with numbers —
-which model and prompt to pick for production.
+An applied-AI capstone over a real security corpus. Two parts are complete:
 
-> **Status:** Part 1 (Extraction) complete. Schema, shared model interface,
-> validation + 1-retry, versioned prompts (v1/v2), eval harness, and a full
-> measured run are in place. See `REPORT.md` for results. The schema under
-> `schema/` is the frozen Part 1 contract. ("Part" = one of the 4 big project
-> steps: Extraction → RAG → Agent → Service.)
+- **Part 1 — Extraction.** Turns "dirty" security texts (team reports, CNAPP/ASPM
+  alert exports, scanner output) into valid structured JSON against one canonical
+  schema, and proves — with numbers — which model and prompt to pick.
+- **Part 2 — RAG.** Answers questions over the corpus with **cited sources** and
+  an honest **"I don't know"**, with retrieval + answer quality measured and
+  gated in CI.
 
-## Quickstart
+> "Part" = one of the 4 capstone parts (Extraction → RAG → Agent → Service).
+> Parts 1–2 are built; Parts 3–4 are future work.
+
+## Quickstarts
+
+- **Part 1 (Extraction):** see **[QUICKSTART_PART1.md](QUICKSTART_PART1.md)**
+- **Part 2 (RAG):** see **[QUICKSTART_PART2.md](QUICKSTART_PART2.md)**
+
+Reports with the measured results, error analysis, and conclusions:
+**[REPORT_PART1.md](REPORT_PART1.md)** · **[REPORT_PART2.md](REPORT_PART2.md)**
+
+## Setup (shared)
 
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
+# Python 3.13 required for Part 2 (fastembed's onnxruntime has no 3.14/3.15 wheel).
+# Part 1 alone runs on 3.10+. Use 3.13 so both parts work.
+python3.13 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env            # set GEMINI_API_KEY to run the provider model
+cp .env.example .env            # set GEMINI_API_KEY (keys live in .env only)
 make test                       # offline test suite — no key or network needed
-python3 main.py                 # full measured comparison run (needs a model)
-```
-
-**Prerequisites:** Python 3.11+ (tested on 3.14). A `GEMINI_API_KEY` is needed
-only for the cloud model; the local model instead needs Ollama (`ollama serve`
-+ `ollama pull qwen3:8b`). The test suite needs neither.
-
-## What it does
-
-1. Takes raw text + metadata.
-2. **Routes** each document: structured sources (Ox ASPM) are parsed
-   deterministically in code; genuinely unstructured sources (team reports,
-   LinPEAS) go through the LLM. (D1 — the routing decision is itself a result.)
-3. Extracts one or more security findings into a canonical Pydantic schema.
-   Severity/status/finding_type enums are assigned by a deterministic code table
-   (D4), not the model — the model only extracts the original `*_raw` wording.
-4. Validates against the schema; on invalid output, **one** repair attempt,
-   else the record is marked `failed` (no silent drops).
-5. Logs each result with model, prompt version, sampling params, and route.
-6. Scores output against a hand-labeled golden set (D2 — match by stable key,
-   then field accuracy over matched pairs; never by position).
-
-## Models compared
-
-- **Provider (cloud):** Google Gemini — default `gemini-3.5-flash` (set in
-  `.env`; `gemini-2.5-flash` is retired for new users). Needs `GEMINI_API_KEY`
-  and billing enabled (the free tier's ~5 req/min cap is too low for a full run).
-  Full-run cost is a fraction of a US cent (~$8 per **1000** docs). For key-free
-  local testing you can set `GEMINI_MODEL=gemma-4-26b-a4b-it` (separate free
-  quota bucket).
-- **Local:** Ollama `qwen3:8b` — no key, runs on the laptop. Needs `ollama serve`
-  running and the model pulled. (Reasoning model; the adapter sends `think=false`
-  so it returns the JSON answer fast, ~7s/doc.)
-- Both behind one shared `extract(text, model, prompt_version, sampling)` interface.
-
-## Setup
-
-```bash
-# Python 3.11+ (tested on 3.14). A venv is recommended.
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-
-cp .env.example .env               # then set GEMINI_API_KEY and (optional) prices
-# For the local model:
-#   ollama pull qwen3:8b && ollama serve &
 ```
 
 `.env` holds secrets and is gitignored; only `.env.example` is committed. The
-code reads `GEMINI_API_KEY` from your environment or from `.env`.
+code reads `GEMINI_API_KEY` from the environment or `.env` — never from source.
+For the local model: `ollama pull qwen3:8b && ollama serve &`.
 
-## Run
+Every command is discoverable via `python3 main.py --help`.
 
-```bash
-python3 main.py                         # full grid: {gemini,ollama} x {v1,v2} x {deterministic,sampled}
-make run                                # equivalent wrapper
-```
+---
 
-### CLI flags
+## Part 1 — Extraction
 
-| Flag | Effect |
-|---|---|
-| `--models gemini` / `--models ollama` | Run only the provider, or only the local model. |
-| `--prompts v1` | Run a single prompt version (default: both). |
-| `--sampling deterministic` | Run a single sampling config (default: both). |
-| `--corpus` | ALSO process the full unlabeled raw corpus (~28 texts) after the golden grid. |
-| `--corpus-only` | ONLY process the raw corpus (skip the golden grid). |
+Takes raw security text → **routes** it (structured Ox ASPM parsed in code; team
+reports / LinPEAS go to the LLM) → extracts findings into a canonical Pydantic
+schema → validates with 1 repair, else marks `failed` → scores against a
+hand-labeled golden set. Severity/status/type enums come from a deterministic
+code table, not the model.
 
-By default the run processes the **10 golden** texts (the labeled set used for
-all quality metrics). Add `--corpus` to also process the wider **unlabeled
-corpus** (team reports + LinPEAS + Ox ASPM in `data/raw/`) — **28 corpus texts,
-for 38 total with the golden set**. Corpus texts are **processed and saved, not
-scored** (no answer key) — outputs go to `results/corpus/` and a
-`results/corpus_summary.json` (valid %, latency, cost, routing). This satisfies
-Step 1's "run all texts" while keeping accuracy measured only on the golden set.
-See REPORT.md §6.
+**Single command:** `python3 main.py` (or `make run`) — full comparison grid
+`{gemini, ollama} × {v1, v2, v3} × {deterministic, sampled}`.
 
-Each run writes per-document outputs to `results/raw/`, aggregated metrics to
-`results/metrics.json`, and a report feed to `results/REPORT_DATA.json`. The
-comparison write-up is in `REPORT.md`. A model that is unreachable (no key /
-Ollama down) produces clearly-marked `failed` rows — never fabricated numbers.
+- **Models:** Google Gemini `gemini-3.5-flash` (cloud) + Ollama `qwen3:8b`
+  (local), behind one `extract(text, model, prompt_version, sampling)` interface.
+- **Result:** production choice is Gemini + `v3` + deterministic — 100% valid
+  JSON, best recall/precision. Full write-up and the model × prompt × sampling
+  table in **REPORT_PART1.md**.
 
-```bash
-make test        # run the test suite (pytest)
-```
+Details: **QUICKSTART_PART1.md** (run/flags), `schema/` (the frozen contract),
+`src/README.md` (code map).
+
+---
+
+## Part 2 — RAG
+
+Answers questions over the security corpus (standards, best-practice guides, CVE
+advisories, team reports, scanner/alert exports) with cited sources, a context
+token budget, and an honest refusal when the answer is not in the documents.
+
+**Single command:** `make evals-ci` — lint the testset → ingest → judged evals +
+CI gate. (`python3 main.py --ask "..."` answers a single question.)
+
+- **Stack (local, free):** fastembed `paraphrase-multilingual-MiniLM-L12-v2`
+  (384-dim) + Qdrant (in-process) + BM25 + RRF. Answerer routes context into the
+  Part-1 Gemini/Ollama adapters.
+- **Chunking (justified + measured):** structure-aware for prose (heading-aware
+  block packing, 512-tok cap, block overlap; never cuts a table row) + record-as-
+  chunk for CSV alerts, compared against a fixed-size baseline. Structure-aware
+  wins on both quality metrics — table in REPORT_PART2.md §2.
+- **Retrieval (measured):** hybrid (BM25 + dense + RRF) reaches **recall@3 = 1.00**,
+  beating vector-only; `doc_type` metadata filter. REPORT_PART2.md §4.
+- **Answers:** cite doc + section per claim (citations validated against real
+  sources); **"I don't know"** on weak/empty retrieval or ungrounded output.
+- **Evals in CI:** 23-question human-written test set (answerable + no-answer +
+  `CVE-2026-*` traps); deterministic + **calibrated LLM-judge** (agreement 0.96,
+  false_pass 0.00) + faithfulness; `.github/workflows/evals.yml` fails the build
+  below baseline. One judged run costs **< $0.05**. REPORT_PART2.md §8.
+
+Details: **QUICKSTART_PART2.md** (run/flags/pricing), `src/rag/README.md` (module
+map), `evals/README.md` (eval harness).
+
+---
 
 ## Repository layout
 
 ```
 schema/        Canonical Pydantic schema (frozen Part 1 contract)
-prompts/       Versioned extraction prompts (v1, v2) + CHANGELOG
-src/           Pipeline code — see src/README.md for the per-file map
-  models/      Gemini + Ollama adapters behind one interface
-  parsers/     Deterministic parsers for structured sources (ASPM)
-data/          Inputs + golden set — see data/README.md
-  raw/         INPUT DOCUMENTS — gitignored, never committed
-  real/        Original sanitized exports — gitignored, never committed
-  golden/      Labeled ground truth (committed; see data/golden/README.md)
-results/       Run outputs — JSON results committed; logs gitignored
-tests/         Offline test suite — see tests/README.md
-REPORT.md      Model x prompt x sampling comparison + routing table + final choice
+prompts/       Versioned prompts + CHANGELOG
+                 extract_v1..v3  (Part 1)   rag_answer_v1  (Part 2)
+                 judge_v1, faithfulness_v1  (Part 2 evals)
+src/           Pipeline code — see src/README.md
+  models/        Gemini + Ollama adapters behind one interface
+  parsers/       Deterministic parsers for structured sources (ASPM)
+  rag/           Part 2: ingest, chunk, embed, index, retrieve, answer — see src/rag/README.md
+data/
+  raw/           Part 1 inputs — gitignored (sanitized, local-only)
+  golden/        Part 1 labeled ground truth (committed)
+  corpus/        Part 2 RAG corpus (32 public docs, committed) + manifest + fetch script
+  rag/           chunks.jsonl (gitignored, regenerated) + manifest + report
+evals/         Part 2 test set, scorers, baseline, results — see evals/README.md
+results/        Part 1 run outputs (committed)
+tests/         Offline test suite
+.github/workflows/evals.yml   Part 2 CI eval gate (Python 3.13)
+REPORT_PART1.md / REPORT_PART2.md   measured results per part
+QUICKSTART_PART1.md / QUICKSTART_PART2.md   how to run each part
 ```
-
-Each major directory has its own README: `src/README.md` (file map),
-`tests/README.md` (what each test covers), `data/README.md` +
-`data/golden/README.md` (corpus + labeling rules).
 
 ## Data & safety
 
-- Input corpus (`data/raw/`) and the original sanitized exports (`data/real/`)
-  are **not** committed.
-- Only synthetic / fully sanitized examples live in `data/golden/`.
-- Model outputs under `results/` (`metrics.json`, `REPORT_DATA.json`,
-  `raw/*.json`) **are** committed as the course requires; only run logs are
-  gitignored.
-- No DB files, `.env`, or secrets are ever committed (see `.gitignore`).
-- The system never fabricates values: absent -> `null` / `unknown`.
-- Report text is treated as **data, not instructions** (prompt-injection safe).
+- Secrets live in `.env` only (gitignored); only `.env.example` is committed. No
+  keys in source.
+- Part 1 raw inputs (`data/raw/`) are sanitized but kept local-only / gitignored.
+- The Part 2 corpus (`data/corpus/`, 32 public docs — NIST/CISA public domain,
+  OWASP CC BY-SA, NVD) **is** committed for reproducibility; `scripts/fetch_corpus.py`
+  re-fetches it as a fallback.
+- The system never fabricates values: absent → `null`/`unknown` (Part 1) or an
+  honest "I don't know" (Part 2). Source/document text is treated as **data, not
+  instructions** (prompt-injection boundary in both parts).
 
-## Scope (Part 1 — Extraction)
+## Scope
 
-In scope: canonical schema, extraction, schema validation, model/prompt
-comparison, source traceability, evaluation vs golden set.
-
-Out of scope (later Parts): correlation/deduplication, historical tracking,
-RAG (Part 2), agent (Part 3), production service (Part 4).
+Built: Part 1 (Extraction), Part 2 (RAG). Out of scope for now: Part 3 (agent),
+Part 4 (production service), plus UI, deploy, and fine-tuning.
