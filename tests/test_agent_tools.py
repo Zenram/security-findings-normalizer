@@ -13,6 +13,7 @@ from src.agent.registry import (
     lint_descriptors,
     load_descriptors,
     load_system_prompt,
+    select_tools,
     tool_specs,
 )
 from src.agent.tools import ALLOWED_SOURCE_PREFIXES, ToolContext, build_toolbox
@@ -157,14 +158,22 @@ def test_search_corpus_caps_text_and_validates_args(store):
 
 # ---------------------------------------------------------------- descriptors / specs
 
-def test_descriptors_v1_pass_lint(store):
-    tb = _toolbox(store)
-    assert lint_descriptors(load_descriptors("v1"), tb) == []
+@pytest.mark.parametrize("version,n_tools", [("v1", 4), ("v2", 5)])
+def test_descriptors_pass_lint(store, version, n_tools):
+    d = load_descriptors(version)
+    tb = select_tools(_toolbox(store), d)
+    assert len(tb) == n_tools and lint_descriptors(d, tb) == []
+
+
+def test_v1_does_not_offer_the_ticket_tool_and_v2_does(store):
+    assert "create_ticket_draft" not in select_tools(_toolbox(store), load_descriptors("v1"))
+    assert "create_ticket_draft" in select_tools(_toolbox(store), load_descriptors("v2"))
 
 
 def test_tool_specs_are_well_formed(store):
-    tb = _toolbox(store)
-    specs = tool_specs(load_descriptors("v1"), tb)
+    d = load_descriptors("v1")
+    tb = select_tools(_toolbox(store), d)
+    specs = tool_specs(d, tb)
     assert [s["function"]["name"] for s in specs] == list(tb)
     for s in specs:
         fn, params = s["function"], s["function"]["parameters"]
@@ -178,8 +187,8 @@ def test_tool_specs_are_well_formed(store):
 
 
 def test_lint_catches_descriptor_that_lies_about_the_code(store):
-    tb = _toolbox(store)
     d = load_descriptors("v1")
+    tb = select_tools(_toolbox(store), d)
     d["get_finding"]["side_effect"] = True                 # code says read-only
     d["find_by_cve"]["description"] = "Find by CVE."       # too short to be usable
     del d["list_findings"]["params"]["limit"]              # undocumented parameter
@@ -189,6 +198,7 @@ def test_lint_catches_descriptor_that_lies_about_the_code(store):
     assert "list_findings: parameter 'limit' has no description" in problems
 
 
-def test_system_prompt_fills_placeholders():
-    s = load_system_prompt("v1", "2026-12-01", "data")
+@pytest.mark.parametrize("version", ["v1", "v2"])
+def test_system_prompt_fills_placeholders(version):
+    s = load_system_prompt(version, "2026-12-01", "data")
     assert "2026-12-01" in s and "access scope is: data" in s and "{today}" not in s and "{caller}" not in s

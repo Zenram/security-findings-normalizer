@@ -119,7 +119,7 @@ def test_non_retry_safe_tool_is_never_retried_and_outcome_is_unknown():
     def commit_then_die(a):
         calls["n"] += 1
         raise TransientError("timeout")
-    r, sleeps = run(tool(commit_then_die, retry_safe=False, side_effect=True))
+    r, sleeps = run(tool(commit_then_die, retry_safe=False, side_effect=True), guard=lambda t, a: None)
     assert calls["n"] == 1 and sleeps == []
     assert r["status"] == "unknown_outcome" and "UNKNOWN" in r["result"] and "not retried" in r["result"]
 
@@ -162,3 +162,20 @@ def test_faults_hook_wraps_the_real_call():
             raise TransientError("http_429")
     r, sleeps = run(tool(lambda a: {"value": 1}), faults=Faults())
     assert r["status"] == "service_unavailable" and r["fault"] == "http_429" and len(sleeps) == 2
+
+
+def test_side_effect_tool_without_a_guard_is_blocked_fail_closed():
+    called = []
+    tb = tool(lambda a: called.append(1) or {"value": 1}, side_effect=True, retry_safe=False)
+    r, _ = run(tb)                                     # no guard passed at all
+    assert r["status"] == "blocked" and "no confirmation channel" in r["result"] and called == []
+
+
+def test_precheck_failure_returns_before_the_guard_is_asked():
+    asked = []
+
+    def denied(a):
+        raise ToolAccessDenied("not visible")
+    t = Tool("t", In, Out, lambda a: {"value": 1}, retry_safe=False, side_effect=True, precheck=denied)
+    r, _ = run({"t": t}, guard=lambda tool_, a: asked.append(1))
+    assert r["status"] == "denied" and asked == []

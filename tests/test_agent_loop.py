@@ -4,7 +4,7 @@ import json
 
 from src.agent.config import Limits
 from src.agent.loop import run_agent
-from src.agent.registry import load_descriptors, tool_specs
+from src.agent.registry import load_descriptors, select_tools, tool_specs
 from src.agent.tools import ToolContext, build_toolbox
 from src.mcp_server.store import FindingsStore
 from tests.agent_fakes import FakeRetriever, ScriptedModel, model_error, reply
@@ -14,11 +14,12 @@ STORE = FindingsStore()
 
 def agent(script, limits=None, caller="security", hits=None, **model_kw):
     ctx = ToolContext(caller=caller, store=STORE, retriever_factory=lambda: FakeRetriever(hits))
-    tb = build_toolbox(ctx)
+    desc = load_descriptors("v1")
+    tb = select_tools(build_toolbox(ctx), desc)
     model = ScriptedModel(script, **model_kw)
     lim = limits or Limits(backoff_base=0)
     return model, lambda q="question?", **kw: run_agent(
-        model, q, tb, tool_specs(load_descriptors("v1"), tb), "SYSTEM", lim, sleep=lambda s: None, **kw)
+        model, q, tb, tool_specs(desc, tb), "SYSTEM", lim, sleep=lambda s: None, **kw)
 
 
 def test_answer_without_tools():
