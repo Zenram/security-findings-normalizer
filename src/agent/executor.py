@@ -40,8 +40,8 @@ from src.agent.tools import (
 )
 
 # statuses that count as "the tool did not give a usable answer"
-FAILED_STATUSES = {"invalid_args", "unknown_tool", "denied", "not_found", "error",
-                   "service_unavailable", "invalid_output", "unknown_outcome"}
+FAILED_STATUSES = {"invalid_args", "unknown_tool", "denied", "not_found", "error", "blocked",
+                   "needs_confirmation", "service_unavailable", "invalid_output", "unknown_outcome"}
 
 
 @dataclass
@@ -50,6 +50,15 @@ class Block:
 
     status: str      # blocked | needs_confirmation
     text: str
+
+
+def _tool_error_record(rec, name: str, e: ToolError, attempts: int = 0) -> dict:
+    if isinstance(e, ToolAccessDenied):
+        return rec("denied", f"ACCESS DENIED: {e}. The user is not allowed to see this. "
+                             f"Explain that to the user; do not try to reach it another way.", attempts)
+    if isinstance(e, ToolNotFound):
+        return rec("not_found", f"NOT FOUND: {e}", attempts)
+    return rec("error", f"ERROR: {name} failed: {e}", attempts)
 
 
 def _fmt_errors(e: ValidationError) -> str:
@@ -109,6 +118,15 @@ def execute_tool(name: str, raw_args: str, toolbox: dict[str, Tool], limits: Lim
         return rec("invalid_args", f"ERROR: invalid arguments for {name}: {_fmt_errors(e)}. "
                                    f"Fix the arguments and call again, or ask the user for the missing information.")
 
+    if tool.precheck is not None:                      # cannot-succeed requests never reach a human
+        try:
+            tool.precheck(args)
+        except ToolError as e:
+            return _tool_error_record(rec, name, e)
+
+    if tool.side_effect and guard is None:             # fail closed: no guard configured -> no side effect
+        return rec("blocked", f"NOT DONE: {name} changes data outside the conversation and no confirmation "
+                              f"channel is configured. Tell the user it was not done.")
     if guard is not None:
         block = guard(tool, args)
         if block is not None:
@@ -133,13 +151,8 @@ def execute_tool(name: str, raw_args: str, toolbox: dict[str, Tool], limits: Lim
                 sleep(limits.backoff_base * (2 ** (attempts - 1)))
                 continue
             break
-        except ToolAccessDenied as e:
-            return rec("denied", f"ACCESS DENIED: {e}. The user is not allowed to see this. "
-                                 f"Explain that to the user; do not try to reach it another way.", attempts)
-        except ToolNotFound as e:
-            return rec("not_found", f"NOT FOUND: {e}", attempts)
         except ToolError as e:
-            return rec("error", f"ERROR: {name} failed: {e}", attempts)
+            return _tool_error_record(rec, name, e, attempts)
         except Exception as e:  # noqa: BLE001 - a tool bug must not crash the agent
             return rec("error", f"ERROR: {name} raised {type(e).__name__}: {str(e)[:200]}", attempts)
 

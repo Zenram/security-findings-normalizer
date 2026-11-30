@@ -15,7 +15,7 @@ import json
 import time
 from typing import Callable
 
-from src.agent.config import STOP_ANSWERED, STOP_MODEL_ERROR, Limits
+from src.agent.config import STOP_ANSWERED, STOP_AWAITING_CONFIRMATION, STOP_MODEL_ERROR, Limits
 from src.agent.executor import execute_tool
 from src.agent.limits import check_limits
 from src.agent.llm import ChatModel, ModelCallError, assistant_message
@@ -76,7 +76,8 @@ def run_agent(model: ChatModel, question: str, toolbox: dict[str, Tool], specs: 
         "question": question, "answer": None, "stop": None, "stop_detail": "",
         "model": model.name, "limits": limits.as_dict(),
         "steps": [], "tool_calls": [], "tokens_in": 0, "tokens_out": 0,
-        "usd": 0.0, "usd_known": True, "seconds": 0.0, "partial": None, "messages": [],
+        "usd": 0.0, "usd_known": True, "seconds": 0.0, "partial": None, "pending_action": None,
+        "messages": [],
     }
 
     def elapsed() -> float:
@@ -134,3 +135,10 @@ def run_agent(model: ChatModel, question: str, toolbox: dict[str, Tool], specs: 
             record.update(step=step_no, id=call.id)
             trace["tool_calls"].append(record)
             messages.append({"role": "tool", "tool_call_id": call.id, "content": record["result"]})
+
+        # A side effect needs a person and none is attached (API / batch use): stop here and
+        # hand the pending action back instead of letting the model improvise around it.
+        waiting = [c for c in trace["tool_calls"] if c["step"] == step_no and c["status"] == "needs_confirmation"]
+        if waiting:
+            trace["pending_action"] = {"tool": waiting[0]["name"], "args": waiting[0]["args"]}
+            return finish(STOP_AWAITING_CONFIRMATION, f"{waiting[0]['name']} needs a person's approval")
