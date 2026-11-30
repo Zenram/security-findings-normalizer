@@ -9,8 +9,14 @@ from __future__ import annotations
 
 import os
 from dataclasses import asdict, dataclass
+from datetime import date
 
 import src.config  # noqa: F401  (side effect: loads .env)
+
+
+def today() -> str:
+    """`TODAY` env freezes the date so date dependent behaviour is reproducible in evals."""
+    return os.environ.get("TODAY") or date.today().isoformat()
 
 
 def _env(name: str, default, cast):
@@ -58,3 +64,4 @@ STOP_BUDGET_USD = "budget_usd"
 STOP_TIMEOUT = "timeout"
 STOP_REPEAT = "repeat"
 STOP_MODEL_ERROR = "model_error"
+STOP_AWAITING_CONFIRMATION = "awaiting_confirmation"
