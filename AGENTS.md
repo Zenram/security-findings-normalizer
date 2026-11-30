@@ -35,10 +35,19 @@ page; add a line every time a coding agent gets something wrong (and log it in
 - Gemini 3 tool calls carry a `thought_signature` in `tool_call.extra_content`; it MUST be
   echoed back in the assistant message or the next turn returns HTTP 400.
 - Verify a package exists on PyPI before adding it; pin exact versions.
+- Never run `pytest` in the same parallel batch as the file writes it is meant to cover: it
+  silently runs without them and reports a stale pass count. Write first, then test, and check
+  that the number of collected tests went up.
+- Run `python3 main.py --agent-evals --lint` after touching `evals/agent/*.json`; a task whose
+  `must` text already appears in its question is trivially true and is rejected by the lint.
 
 ## Forbidden
 - Committing `.env`, `data/raw/`, `data/real/`, `.githooks/`, `outbox/`, memory stores.
 - Committing or pushing without the maintainer's explicit approval (propose the message first).
-- `git push --force`, `reset --hard`, history rewrites. Commit identity is the GitHub noreply
-  address already configured; do not change git config.
+- `git push --force`, `reset --hard`, history rewrites. Do not change git config.
+- Commit identity: the COMMITTER must be exactly `37214410+Zenram@users.noreply.github.com`;
+  the author must be a `...@users.noreply.github.com` address. Never export `GIT_AUTHOR_EMAIL` /
+  `GIT_COMMITTER_EMAIL`. Enforced three times: `.githooks/pre-commit` (local, uses `git var`),
+  `.githooks/pre-push` (local, reads the real commits) and the `commit-identity` CI workflow on
+  every PR, all through `scripts/check_commit_identity.py`. Do not print email addresses in output.
 - Squash-merging; `master` is never worked on directly (branch `part-3-agent` -> PRs).
