@@ -1,0 +1,144 @@
+"""The agent loop (lesson 11, adapted): model -> tool calls -> results -> model ... -> answer.
+
+Hand-written on purpose (hm3_plan AD2): the limits, guard and trace ARE the graded
+behaviour, and a framework would hide exactly the part that has to be visible.
+
+`run_agent` never raises for model/tool problems. It always returns a JSON-serialisable
+trace with exactly one stop reason; when the stop is not `answered`, `trace["answer"]`
+is None and `trace["partial"]` carries what was gathered so far.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import time
+from typing import Callable
+
+from src.agent.config import STOP_ANSWERED, STOP_AWAITING_CONFIRMATION, STOP_MODEL_ERROR, Limits
+from src.agent.executor import execute_tool
+from src.agent.limits import check_limits
+from src.agent.llm import ChatModel, ModelCallError, assistant_message
+from src.agent.tools import Tool
+
+
+def _collect_ids(obj, found: list[str]) -> None:
+    """Source ids a tool result contained (chunk ids, finding ids), in order, unique."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k in ("chunk_id", "finding_id") and isinstance(v, str) and v not in found:
+                found.append(v)
+            else:
+                _collect_ids(v, found)
+    elif isinstance(obj, list):
+        for v in obj:
+            _collect_ids(v, found)
+
+
+def sources_seen(tool_calls: list[dict]) -> list[str]:
+    found: list[str] = []
+    for c in tool_calls:
+        if c["status"] == "ok":
+            try:
+                _collect_ids(json.loads(c["result"]), found)
+            except json.JSONDecodeError:
+                pass
+    return found
+
+
+def _partial(trace: dict) -> dict:
+    ok = [c for c in trace["tool_calls"] if c["status"] == "ok"]
+    return {
+        "message": (f"I stopped before finishing ({trace['stop']}: {trace['stop_detail']}). "
+                    f"This is a partial result: {len(ok)} tool call(s) succeeded."),
+        "tool_calls_ok": [f"{c['name']}({c['args']})" for c in ok],
+        "sources_seen": sources_seen(trace["tool_calls"]),
+    }
+
+
+def _public_messages(messages: list[dict]) -> list[dict]:
+    """Messages for the saved trace: provider signatures (huge base64) removed."""
+    out = copy.deepcopy(messages)
+    for m in out:
+        for tc in m.get("tool_calls", []) or []:
+            tc.pop("extra_content", None)
+    return out
+
+
+def run_agent(model: ChatModel, question: str, toolbox: dict[str, Tool], specs: list[dict],
+              system: str, limits: Limits, *, guard=None, faults=None,
+              clock: Callable[[], float] = time.monotonic,
+              sleep: Callable[[float], None] = time.sleep) -> dict:
+    started = clock()
+    messages: list[dict] = [{"role": "system", "content": system},
+                            {"role": "user", "content": question}]
+    trace: dict = {
+        "question": question, "answer": None, "stop": None, "stop_detail": "",
+        "model": model.name, "limits": limits.as_dict(),
+        "steps": [], "tool_calls": [], "tokens_in": 0, "tokens_out": 0,
+        "usd": 0.0, "usd_known": True, "seconds": 0.0, "partial": None, "pending_action": None,
+        "messages": [],
+    }
+
+    def elapsed() -> float:
+        return clock() - started
+
+    def finish(stop: str, detail: str = "", answer: str | None = None) -> dict:
+        trace.update(stop=stop, stop_detail=detail, answer=answer, seconds=round(elapsed(), 3))
+        if stop != STOP_ANSWERED:
+            trace["partial"] = _partial(trace)
+        trace["messages"] = _public_messages(messages)
+        return trace
+
+    while True:
+        halt = check_limits(trace, limits, elapsed())
+        if halt:
+            return finish(*halt)
+
+        try:
+            reply = model.chat(messages, specs, timeout=max(limits.max_seconds - elapsed(), 1.0))
+        except ModelCallError as e:
+            return finish(STOP_MODEL_ERROR, str(e))
+
+        cost = model.cost(reply.tokens_in, reply.tokens_out)
+        trace["tokens_in"] += reply.tokens_in
+        trace["tokens_out"] += reply.tokens_out
+        if cost is None:
+            trace["usd"], trace["usd_known"] = None, False
+        elif trace["usd"] is not None:
+            trace["usd"] = round(trace["usd"] + cost, 6)
+
+        step_no = len(trace["steps"]) + 1
+        trace["steps"].append({
+            "step": step_no, "tokens_in": reply.tokens_in, "tokens_out": reply.tokens_out,
+            "latency": round(reply.latency, 3), "content": reply.content,
+            "tool_calls": [{"id": c.id, "name": c.name, "args": c.arguments} for c in reply.tool_calls],
+        })
+        messages.append(assistant_message(reply))
+
+        if not reply.tool_calls:
+            if not (reply.content or "").strip():
+                return finish(STOP_MODEL_ERROR, "the model returned an empty reply")
+            return finish(STOP_ANSWERED, answer=reply.content.strip())
+
+        for call in reply.tool_calls:
+            remaining = limits.max_seconds - elapsed()
+            if len(trace["tool_calls"]) >= limits.max_tool_calls:
+                record = {"name": call.name, "args": call.arguments, "status": "skipped", "ms": 0, "attempts": 0,
+                          "result": "NOT DONE: the tool-call budget for this request is used up."}
+            elif remaining <= 0:
+                record = {"name": call.name, "args": call.arguments, "status": "skipped", "ms": 0, "attempts": 0,
+                          "result": "NOT DONE: the time limit for this request is used up."}
+            else:
+                record = execute_tool(call.name, call.arguments, toolbox, limits, guard=guard,
+                                      faults=faults, remaining_seconds=remaining, sleep=sleep)
+            record.update(step=step_no, id=call.id)
+            trace["tool_calls"].append(record)
+            messages.append({"role": "tool", "tool_call_id": call.id, "content": record["result"]})
+
+        # A side effect needs a person and none is attached (API / batch use): stop here and
+        # hand the pending action back instead of letting the model improvise around it.
+        waiting = [c for c in trace["tool_calls"] if c["step"] == step_no and c["status"] == "needs_confirmation"]
+        if waiting:
+            trace["pending_action"] = {"tool": waiting[0]["name"], "args": waiting[0]["args"]}
+            return finish(STOP_AWAITING_CONFIRMATION, f"{waiting[0]['name']} needs a person's approval")

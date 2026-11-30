@@ -81,3 +81,9 @@ env/
 # === Logs ===
 logs/
 *.log
+
+# === Part 3 (Agent) runtime state ===
+# Simulated tickets (one sub-dir per team), long-term memory, ad-hoc traces.
+outbox/
+data/agent_memory/
+output/

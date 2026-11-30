@@ -1,0 +1,53 @@
+# AGENTS.md — instructions for coding agents working in this repo
+
+Project: Security Findings Normalizer (capstone). Part 1 extraction, Part 2 RAG,
+**Part 3 agent (current)**, Part 4 service (not started). Keep this file under one
+page; add a line every time a coding agent gets something wrong (and log it in
+`docs/AGENT_LOG.md`).
+
+## Commands (run from the repo root, Python 3.13 `.venv`)
+- Install: `python3.13 -m venv .venv && .venv/bin/pip install -r requirements.txt`
+- Tests (offline, no keys, no network): `.venv/bin/python -m pytest -q`
+- Agent, one question: `python3 main.py --agent "..." [--as security|data|dev|devops]`
+- Agent task suite: `python3 main.py --agent-evals` (needs `GEMINI_API_KEY`, costs money)
+- Part 2 / Part 1 commands: see `README.md` (`--ingest`, `--ask`, `--evals`, default grid)
+
+## Structure (Part 3)
+- `src/agent/` loop, limits, executor (the ONE tool choke-point), guard, faults, memory
+- `src/mcp_server/` findings store + MCP server (read-only, team-scoped)
+- `prompts/agent/` system prompt + tool descriptors, versioned, logged in `prompts/CHANGELOG.md`
+- `evals/agent/` task set, deterministic checks, results (`results/first_run/` is never edited)
+- `data/corpus_agent/` SYNTHETIC trap docs (injection, two policy versions); label them as such
+- `tests/test_agent_*.py` use a scripted fake model; they must never need a key
+
+## Rules
+- Side-effect safety lives in CODE (`src/agent/guard.py`), never only in a prompt line.
+- Tool descriptions live in `prompts/agent/tools-vN.json`, not in Python. Never edit a
+  released version in place: add `vN+1` and a CHANGELOG entry.
+- Every tool result is validated by a Pydantic model; failures are visible in the trace,
+  never a silent `None`.
+- Identity (`caller team`) comes from the session/server environment, NEVER from a tool
+  argument or from model/document text.
+- Never fabricate: numbers in REPORT files are generated from `evals/agent/results/`,
+  not typed by hand. State the unit of every count (files -> docs -> chunks).
+- Do not change Part 2 numbers, `evals/baseline.json`, or `src/models/base.py`
+  (`ModelAdapter`). The agent uses its own `ChatModel` in `src/agent/llm.py`.
+- Gemini 3 tool calls carry a `thought_signature` in `tool_call.extra_content`; it MUST be
+  echoed back in the assistant message or the next turn returns HTTP 400.
+- Verify a package exists on PyPI before adding it; pin exact versions.
+- Never run `pytest` in the same parallel batch as the file writes it is meant to cover: it
+  silently runs without them and reports a stale pass count. Write first, then test, and check
+  that the number of collected tests went up.
+- Run `python3 main.py --agent-evals --lint` after touching `evals/agent/*.json`; a task whose
+  `must` text already appears in its question is trivially true and is rejected by the lint.
+
+## Forbidden
+- Committing `.env`, `data/raw/`, `data/real/`, `.githooks/`, `outbox/`, memory stores.
+- Committing or pushing without the maintainer's explicit approval (propose the message first).
+- `git push --force`, `reset --hard`, history rewrites. Do not change git config.
+- Commit identity: the COMMITTER must be exactly `37214410+Zenram@users.noreply.github.com`;
+  the author must be a `...@users.noreply.github.com` address. Never export `GIT_AUTHOR_EMAIL` /
+  `GIT_COMMITTER_EMAIL`. Enforced three times: `.githooks/pre-commit` (local, uses `git var`),
+  `.githooks/pre-push` (local, reads the real commits) and the `commit-identity` CI workflow on
+  every PR, all through `scripts/check_commit_identity.py`. Do not print email addresses in output.
+- Squash-merging; `master` is never worked on directly (branch `part-3-agent` -> PRs).
