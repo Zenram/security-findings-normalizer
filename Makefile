@@ -2,7 +2,7 @@
 
 PYTHON ?= python3
 
-.PHONY: install run test clean ingest eval-retrieval evals evals-ci lint-testset
+.PHONY: install run test clean ingest eval-retrieval evals evals-ci lint-testset agent
 
 install:
 	$(PYTHON) -m pip install -r requirements.txt
@@ -34,6 +34,11 @@ evals-ci:
 
 lint-testset:
 	$(PYTHON) main.py --evals --lint
+
+# --- Part 3 (Agent) ----------------------------------------------------------
+# make agent Q="Which high severity findings are open?" AS=security
+agent:
+	$(PYTHON) main.py --agent "$(Q)" --as $(or $(AS),security)
 
 test:
 	$(PYTHON) -m pytest -q
