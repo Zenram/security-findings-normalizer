@@ -35,6 +35,15 @@ def load_descriptors(version: str, directory: Path = AGENT_PROMPTS_DIR) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def select_tools(toolbox: dict[str, Tool], descriptors: dict) -> dict[str, Tool]:
+    """The tools a descriptor version describes. A tool without a descriptor is NOT offered to
+    the model (v1 predates the ticket tool); a descriptor for a missing tool is an error."""
+    unknown = [n for n in descriptors if n not in toolbox]
+    if unknown:
+        raise ValueError(f"descriptor file describes unknown tools: {unknown}")
+    return {n: toolbox[n] for n in toolbox if n in descriptors}
+
+
 def _simplify(node):
     """Make a Pydantic JSON schema friendly to OpenAI-style tool specs: no titles/defaults,
     and `X | None` collapsed to `X` (optionality is expressed by not being in `required`)."""

@@ -20,6 +20,12 @@ from typing import Callable, Literal
 
 from pydantic import BaseModel, Field
 
+from src.agent.tickets import (
+    CreateTicketArgs,
+    CreateTicketResult,
+    TicketStore,
+    idempotency_key,
+)
 from src.mcp_server.models import (
     Args,
     FindByCveArgs,
@@ -76,6 +82,12 @@ class Tool:
     fn: Callable[[BaseModel], dict]
     retry_safe: bool
     side_effect: bool = False
+    # Runs BEFORE the guard: raises ToolError subclasses for requests that cannot succeed
+    # (not visible, unknown id), so a human is never asked to confirm an action that would
+    # be refused anyway.
+    precheck: Callable[[BaseModel], None] | None = None
+    # Stable identity of "this exact action" (approvals are remembered per action key).
+    action_key: Callable[[BaseModel], str] | None = None
 
 
 @dataclass
@@ -85,6 +97,7 @@ class ToolContext:
     caller: str                                    # security | data | dev | devops
     store: FindingsStore
     retriever_factory: Callable[[], object] | None = None
+    tickets: TicketStore | None = None
     _retriever: object | None = None
 
     def retriever(self):
@@ -182,14 +195,36 @@ def make_findings_tools(ctx: ToolContext) -> dict[str, Callable]:
     return {"list_findings": list_findings, "get_finding": get_finding, "find_by_cve": find_by_cve}
 
 
+# ------------------------------------------------------------------------ create_ticket_draft
+
+def make_ticket_tools(ctx: ToolContext) -> tuple[Callable, Callable]:
+    store, caller = ctx.store, ctx.caller
+
+    def precheck(a: CreateTicketArgs) -> None:
+        # Ticket scope = read scope: you cannot file a ticket about a finding you cannot see.
+        _wrap_store(store.get_finding)(caller, a.finding_id)
+
+    def create_ticket_draft(a: CreateTicketArgs) -> dict:
+        precheck(a)
+        tickets = ctx.tickets or TicketStore()
+        record, duplicate = tickets.create(a, created_by=caller)
+        return {"ticket": record.model_dump(mode="json"), "duplicate": duplicate}
+
+    return precheck, create_ticket_draft
+
+
 # ------------------------------------------------------------------------ toolbox
 
 def build_toolbox(ctx: ToolContext) -> dict[str, Tool]:
     f = make_findings_tools(ctx)
+    ticket_precheck, create_ticket = make_ticket_tools(ctx)
     tools = [
         Tool("search_corpus", SearchCorpusArgs, SearchCorpusResult, make_search_corpus(ctx), retry_safe=True),
         Tool("list_findings", ListFindingsArgs, ListFindingsResult, f["list_findings"], retry_safe=True),
         Tool("get_finding", GetFindingArgs, GetFindingResult, f["get_finding"], retry_safe=True),
         Tool("find_by_cve", FindByCveArgs, FindByCveResult, f["find_by_cve"], retry_safe=True),
+        Tool("create_ticket_draft", CreateTicketArgs, CreateTicketResult, create_ticket,
+             retry_safe=False, side_effect=True, precheck=ticket_precheck,
+             action_key=lambda a: idempotency_key(a.finding_id, a.subject, a.assignee_team)),
     ]
     return {t.name: t for t in tools}

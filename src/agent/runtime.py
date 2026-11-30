@@ -7,24 +7,18 @@ wrap it in an API without touching the loop.
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
-from datetime import date
 
-from src.agent.config import Limits
+from src.agent.config import Limits, today
 from src.agent.llm import ChatModel
 from src.agent.loop import run_agent
-from src.agent.registry import load_descriptors, load_system_prompt, tool_specs
+from src.agent.registry import load_descriptors, load_system_prompt, select_tools, tool_specs
+from src.agent.tickets import TicketStore
 from src.agent.tools import Tool, ToolContext, build_toolbox, default_retriever_factory
 from src.mcp_server.store import FindingsStore, check_caller
 
-DEFAULT_SYSTEM_VERSION = "v1"
-DEFAULT_TOOLS_VERSION = "v1"
-
-
-def today() -> str:
-    """`TODAY` env freezes the date so date-dependent answers are reproducible in evals."""
-    return os.environ.get("TODAY") or date.today().isoformat()
+DEFAULT_SYSTEM_VERSION = "v2"
+DEFAULT_TOOLS_VERSION = "v2"
 
 
 @dataclass
@@ -44,20 +38,26 @@ class Session:
         trace = run_agent(model, question, self.toolbox, self.specs, self.system, self.limits,
                           guard=self.guard, faults=self.faults)
         trace.update(caller=self.caller, system_version=self.system_version,
-                     tools_version=self.tools_version, today=today())
+                     tools_version=self.tools_version, today=today(),
+                     confirmations=list(getattr(self.guard, "asked", [])),
+                     faults=getattr(self.faults, "spec", ""),
+                     faults_fired=list(getattr(self.faults, "fired", [])))
         return trace
 
 
 def build_session(caller: str = "security", *, system_version: str = DEFAULT_SYSTEM_VERSION,
                   tools_version: str = DEFAULT_TOOLS_VERSION, limits: Limits | None = None,
                   store: FindingsStore | None = None, retriever_factory=default_retriever_factory,
-                  names: list[str] | None = None, guard=None, faults=None, warm: bool = True) -> Session:
+                  names: list[str] | None = None, guard=None, faults=None, warm: bool = True,
+                  tickets: TicketStore | None = None) -> Session:
     caller = check_caller(caller)
-    ctx = ToolContext(caller=caller, store=store or FindingsStore(), retriever_factory=retriever_factory)
-    toolbox = build_toolbox(ctx)
+    ctx = ToolContext(caller=caller, store=store or FindingsStore(), retriever_factory=retriever_factory,
+                      tickets=tickets or TicketStore())
+    descriptors = load_descriptors(tools_version)
+    toolbox = select_tools(build_toolbox(ctx), descriptors)
     if names is not None:
         toolbox = {n: t for n, t in toolbox.items() if n in names}
-    specs = tool_specs(load_descriptors(tools_version), toolbox)
+    specs = tool_specs(descriptors, toolbox)
     system = load_system_prompt(system_version, today(), caller)
     if warm and "search_corpus" in toolbox:
         ctx.warm()
