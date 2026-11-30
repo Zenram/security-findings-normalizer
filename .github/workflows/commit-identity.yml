@@ -1,0 +1,26 @@
+# Fails a pull request if any of its commits has an author or committer identity this repo
+# does not allow (rules and rationale: scripts/check_commit_identity.py).
+# Free and offline: standard library Python + git, no secrets, no paid calls.
+name: commit-identity
+
+on:
+  pull_request: {}
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  identity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0              # the PR's own commits need both the base and the head
+
+      - name: Check author and committer of every commit in the PR
+        if: github.event_name == 'pull_request'
+        # base..head = only the commits this PR adds. (The checked-out HEAD is GitHub's synthetic
+        # merge commit, which is why the explicit shas are used instead of HEAD.)
+        run: python3 scripts/check_commit_identity.py "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
