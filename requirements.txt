@@ -35,3 +35,11 @@ tiktoken>=0.8,<1              # token counting for chunk sizing (cl100k_base)
 qdrant-client>=1.12,<2        # vector store (in-memory / local file)
 fastembed>=0.5,<1             # local embeddings: paraphrase-multilingual-MiniLM-L12-v2 (384-dim)
 rank-bm25>=0.2.2,<1           # sparse lexical retrieval (BM25Okapi)
+
+# --- Part 3 (Agent) ----------------------------------------------------------
+# OpenAI-compatible chat client: talks to Gemini's /v1beta/openai endpoint (and to
+# Ollama's /v1). Smoke-tested 2026-11-30 on Python 3.13 (tool calls, parallel calls).
+openai==3.60.0
+# Model Context Protocol SDK (own findings server, Step 2). High-level class is
+# `MCPServer`. Verified importable on Python 3.13.
+mcp==2.3.0
