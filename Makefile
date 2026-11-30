@@ -2,7 +2,7 @@
 
 PYTHON ?= python3
 
-.PHONY: install run test clean ingest eval-retrieval evals evals-ci lint-testset agent
+.PHONY: install run test clean ingest eval-retrieval evals evals-ci lint-testset agent agent-evals-lint
 
 install:
 	$(PYTHON) -m pip install -r requirements.txt
@@ -39,6 +39,10 @@ lint-testset:
 # make agent Q="Which high severity findings are open?" AS=security
 agent:
 	$(PYTHON) main.py --agent "$(Q)" --as $(or $(AS),security)
+
+# Free: validate the agent task file. The paid run is `python3 main.py --agent-evals --tag NAME`.
+agent-evals-lint:
+	$(PYTHON) main.py --agent-evals --lint
 
 test:
 	$(PYTHON) -m pytest -q
