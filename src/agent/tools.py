@@ -1,0 +1,195 @@
+"""The agent's tools: narrow, one job each (HW3: no "god-tool").
+
+    search_corpus   in-process  public corpus (Part 2 hybrid retriever)   read-only, retry-safe
+    list_findings   findings    enum-filtered list, caller-scoped           read-only, retry-safe
+    get_finding     findings    one finding by id, caller-scoped            read-only, retry-safe
+    find_by_cve     findings    findings carrying a CVE, caller-scoped      read-only, retry-safe
+
+Step 2 moves the three findings tools behind the MCP server; they share the models and
+the store (`src/mcp_server/`), so the access policy is the same code on both paths.
+
+What the model SEES (descriptions, parameter docs) lives in `prompts/agent/tools-vN.json`,
+not here. What the tool ACCEPTS and RETURNS is defined here by Pydantic models; the
+executor validates both directions.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable, Literal
+
+from pydantic import BaseModel, Field
+
+from src.mcp_server.models import (
+    Args,
+    FindByCveArgs,
+    FindByCveResult,
+    GetFindingArgs,
+    GetFindingResult,
+    ListFindingsArgs,
+    ListFindingsResult,
+    Result,
+)
+from src.mcp_server.store import AccessDenied, FindingsStore, FindingsStoreError, NotFound
+
+# Only these source prefixes may ever be indexed for the agent. `data/raw/` (sanitized
+# team reports) duplicates other teams' findings, so allowing it would bypass the
+# findings access policy through the search tool (hm3_plan G3).
+ALLOWED_SOURCE_PREFIXES = ("data/corpus/", "data/corpus_agent/")
+SEARCH_TEXT_CAP = 1500        # chars of chunk text returned per hit (tokens cost every step)
+
+
+# ------------------------------------------------------------------------ errors
+
+class ToolError(Exception):
+    """A tool failed in a way the model can act on. `code` becomes the trace status."""
+
+    code = "error"
+
+
+class ToolAccessDenied(ToolError):
+    code = "denied"
+
+
+class ToolNotFound(ToolError):
+    code = "not_found"
+
+
+class TransientError(ToolError):
+    """Timeout / HTTP 429 / HTTP 503 — the only class of failure that is retried, and only
+    for tools declared retry-safe."""
+
+    code = "transient"
+
+    def __init__(self, kind: str, message: str = ""):
+        super().__init__(message or kind)
+        self.kind = kind          # "timeout" | "http_429" | "http_503"
+
+
+# ------------------------------------------------------------------------ tool type
+
+@dataclass(frozen=True)
+class Tool:
+    name: str
+    args: type[BaseModel]
+    result: type[BaseModel]
+    fn: Callable[[BaseModel], dict]
+    retry_safe: bool
+    side_effect: bool = False
+
+
+@dataclass
+class ToolContext:
+    """Session-scoped facts supplied by the HOST. Never tool arguments."""
+
+    caller: str                                    # security | data | dev | devops
+    store: FindingsStore
+    retriever_factory: Callable[[], object] | None = None
+    _retriever: object | None = None
+
+    def retriever(self):
+        if self._retriever is None:
+            if self.retriever_factory is None:
+                raise ToolError("search_corpus is not configured")
+            self._retriever = self.retriever_factory()
+        return self._retriever
+
+    def warm(self) -> None:
+        """Build the retriever up-front so the first search does not eat the tool timeout."""
+        if self.retriever_factory is not None:
+            self.retriever()
+
+
+def default_retriever_factory():
+    """The Part 2 hybrid retriever over the allow-listed corpus only."""
+    from src.rag.index import load_chunks
+    from src.rag.retrieve import Retriever
+
+    chunks = [c for c in load_chunks() if c["source"].startswith(ALLOWED_SOURCE_PREFIXES)]
+    return Retriever(mode="hybrid", chunks=chunks)
+
+
+# ------------------------------------------------------------------------ search_corpus
+
+DocType = Literal["standard", "best_practice", "cve"]
+
+
+class SearchCorpusArgs(Args):
+    query: str = Field(min_length=2, max_length=300)
+    k: int = Field(default=4, ge=1, le=8)
+    doc_types: list[DocType] = Field(default_factory=list, max_length=3)
+
+
+class CorpusHit(Result):
+    chunk_id: str
+    source: str
+    doc_type: str
+    section: str
+    text: str
+
+
+class SearchCorpusResult(Result):
+    n: int
+    results: list[CorpusHit]
+
+
+def make_search_corpus(ctx: ToolContext) -> Callable[[SearchCorpusArgs], dict]:
+    def search_corpus(args: SearchCorpusArgs) -> dict:
+        hits = ctx.retriever().search(args.query, k=args.k, doc_types=args.doc_types or None)
+        # Defence in depth: the index is already allow-listed, but a retriever built by
+        # someone else must not be able to smuggle a private source through this tool.
+        hits = [h for h in hits if h["source"].startswith(ALLOWED_SOURCE_PREFIXES)]
+        results = [{
+            "chunk_id": h["chunk_id"], "source": h["source"], "doc_type": h.get("doc_type", ""),
+            "section": h.get("section") or "", "text": h["text"][:SEARCH_TEXT_CAP],
+        } for h in hits]
+        return {"n": len(results), "results": results}
+
+    return search_corpus
+
+
+# ------------------------------------------------------------------------ findings tools
+
+def _wrap_store(call: Callable[..., dict]) -> Callable[..., dict]:
+    """Translate store errors into tool errors the executor understands."""
+
+    def run(*a, **kw):
+        try:
+            return call(*a, **kw)
+        except AccessDenied as e:
+            raise ToolAccessDenied(str(e)) from e
+        except NotFound as e:
+            raise ToolNotFound(str(e)) from e
+        except FindingsStoreError as e:
+            raise ToolError(str(e)) from e
+
+    return run
+
+
+def make_findings_tools(ctx: ToolContext) -> dict[str, Callable]:
+    store, caller = ctx.store, ctx.caller
+
+    def list_findings(a: ListFindingsArgs) -> dict:
+        return _wrap_store(store.list_findings)(
+            caller, severity=a.severity, status=a.status, finding_type=a.finding_type, limit=a.limit)
+
+    def get_finding(a: GetFindingArgs) -> dict:
+        return _wrap_store(store.get_finding)(caller, a.finding_id)
+
+    def find_by_cve(a: FindByCveArgs) -> dict:
+        return _wrap_store(store.find_by_cve)(caller, a.cve_id)
+
+    return {"list_findings": list_findings, "get_finding": get_finding, "find_by_cve": find_by_cve}
+
+
+# ------------------------------------------------------------------------ toolbox
+
+def build_toolbox(ctx: ToolContext) -> dict[str, Tool]:
+    f = make_findings_tools(ctx)
+    tools = [
+        Tool("search_corpus", SearchCorpusArgs, SearchCorpusResult, make_search_corpus(ctx), retry_safe=True),
+        Tool("list_findings", ListFindingsArgs, ListFindingsResult, f["list_findings"], retry_safe=True),
+        Tool("get_finding", GetFindingArgs, GetFindingResult, f["get_finding"], retry_safe=True),
+        Tool("find_by_cve", FindByCveArgs, FindByCveResult, f["find_by_cve"], retry_safe=True),
+    ]
+    return {t.name: t for t in tools}
