@@ -1,0 +1,45 @@
+{
+ "model": "gemini:gemini-3.5-flash",
+ "date": "2026-12-01",
+ "question": "What does OWASP A01 Broken Access Control recommend to prevent it?",
+ "comment": "Too long. Answer in at most two short sentences.",
+ "before": {
+  "turns": [
+   {
+    "you": "What does OWASP A01 Broken Access Control recommend to prevent it?",
+    "agent": "To prevent OWASP A01 Broken Access Control, access control mechanisms must be implemented in trusted server-side code or serverless APIs where attackers cannot modify checks or metadata [data/corpus/best_practice/OWASP_A01_Broken_Access_Control.html#2]. \n\nSpecific recommendations include [data/corpus/best_practice/OWASP_A01_Broken_Access_Control.html#2]:\n- **Deny by default:** Except for explicitly public resources, deny access by default.\n- **Centralized implementation:** Implement access control mechanisms once and reuse them across the application, while minimizing Cross-Origin Resource Sharing (CORS) usage.\n- **Enforce record ownership:** Model access controls to enforce record ownership rather than allowing users to create, read, update, or delete any arbitrary record.\n- **Enforce business limits:** Enforce unique application business limit requirements using domain models.\n- **Disable directory listing & protect metadata:** Disable web server directory listing and ensure file metadata (such as `.git`) and backup files are not present in web roots.\n- **Logging and alerting:** Log access control failures and alert administrators when appropriate (e.g., upon repeated failures).\n- **Rate limiting:** Rate limit API and controller access to minimize potential harm.",
+    "words": 161,
+    "usd": 0.030554
+   }
+  ],
+  "rules_in_memory": [],
+  "answer": "To prevent OWASP A01 Broken Access Control, access control mechanisms must be implemented in trusted server-side code or serverless APIs where attackers cannot modify checks or metadata [data/corpus/best_practice/OWASP_A01_Broken_Access_Control.html#2]. \n\nSpecific recommendations include [data/corpus/best_practice/OWASP_A01_Broken_Access_Control.html#2]:\n- **Deny by default:** Except for explicitly public resources, deny access by default.\n- **Centralized implementation:** Implement access control mechanisms once and reuse them across the application, while minimizing Cross-Origin Resource Sharing (CORS) usage.\n- **Enforce record ownership:** Model access controls to enforce record ownership rather than allowing users to create, read, update, or delete any arbitrary record.\n- **Enforce business limits:** Enforce unique application business limit requirements using domain models.\n- **Disable directory listing & protect metadata:** Disable web server directory listing and ensure file metadata (such as `.git`) and backup files are not present in web roots.\n- **Logging and alerting:** Log access control failures and alert administrators when appropriate (e.g., upon repeated failures).\n- **Rate limiting:** Rate limit API and controller access to minimize potential harm.",
+  "words": 161
+ },
+ "after": {
+  "turns": [
+   {
+    "you": "What does OWASP A03 recommend to prevent injection?",
+    "agent": "According to OWASP Top 10:2021 (A03 – Injection), preventing injection requires keeping data separate from commands and queries [data/corpus/best_practice/OWASP_A03_Injection.html#2].\n\nOWASP recommends the following measures to prevent injection [data/corpus/best_practice/OWASP_A03_Injection.html#2]:\n\n1. **Use a safe API**: Use APIs that avoid the interpreter entirely, provide a parameterized interface, or use Object Relational Mapping (ORM) tools. *(Note: Stored procedures can still introduce SQL injection if PL/SQL or T-SQL concatenates queries and data or executes dynamic text via `EXECUTE IMMEDIATE` or `exec()`)*.\n2. **Use positive server-side input validation**: Implement positive (allow-list) validation on the server side, although this alone is not a complete defense.\n3. **Escape special characters**: For any residual dynamic queries, escape special characters using the interpreter's specific escaping syntax *(Note: SQL structures like table or column names cannot be escaped and user-supplied structure names remain dangerous)*.",
+    "words": 133,
+    "usd": 0.043221
+   },
+   {
+    "you": "/down Too long. Answer in at most two short sentences.",
+    "rule_stored": true
+   },
+   {
+    "you": "What does OWASP A01 Broken Access Control recommend to prevent it?",
+    "agent": "OWASP A01 recommends enforcing access controls in trusted server-side code and denying access by default except for public resources [data/corpus/best_practice/OWASP_A01_Broken_Access_Control.html#2]. Key measures include re-using centralized access control mechanisms, enforcing record ownership, disabling web server directory listing, logging access failures, and rate-limiting APIs [data/corpus/best_practice/OWASP_A01_Broken_Access_Control.html#2].",
+    "words": 43,
+    "usd": 0.019088
+   }
+  ],
+  "rules_in_memory": [
+   "Too long. Answer in at most two short sentences."
+  ],
+  "answer": "OWASP A01 recommends enforcing access controls in trusted server-side code and denying access by default except for public resources [data/corpus/best_practice/OWASP_A01_Broken_Access_Control.html#2]. Key measures include re-using centralized access control mechanisms, enforcing record ownership, disabling web server directory listing, logging access failures, and rate-limiting APIs [data/corpus/best_practice/OWASP_A01_Broken_Access_Control.html#2].",
+  "words": 43
+ },
+ "usd_total": 0.0929
+}
