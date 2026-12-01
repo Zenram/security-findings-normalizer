@@ -77,7 +77,7 @@ def run_agent(model: ChatModel, question: str, toolbox: dict[str, Tool], specs: 
         "model": model.name, "limits": limits.as_dict(),
         "steps": [], "tool_calls": [], "tokens_in": 0, "tokens_out": 0,
         "usd": 0.0, "usd_known": True, "seconds": 0.0, "partial": None, "pending_action": None,
-        "messages": [],
+        "empty_replies": 0, "messages": [],
     }
 
     def elapsed() -> float:
@@ -111,14 +111,22 @@ def run_agent(model: ChatModel, question: str, toolbox: dict[str, Tool], specs: 
         step_no = len(trace["steps"]) + 1
         trace["steps"].append({
             "step": step_no, "tokens_in": reply.tokens_in, "tokens_out": reply.tokens_out,
-            "latency": round(reply.latency, 3), "content": reply.content,
+            "tokens_reasoning": reply.tokens_reasoning, "latency": round(reply.latency, 3), "content": reply.content,
+            "finish_reason": reply.finish_reason,      # kept so an empty reply can be explained (first run, s04)
             "tool_calls": [{"id": c.id, "name": c.name, "args": c.arguments} for c in reply.tool_calls],
         })
-        messages.append(assistant_message(reply))
 
+        if not reply.tool_calls and not (reply.content or "").strip():
+            # An empty reply is not an answer. Retry (it costs a step and tokens, both limited); the empty
+            # assistant message is NOT added to the history so it cannot teach the model to stay silent.
+            trace["empty_replies"] += 1
+            if trace["empty_replies"] > limits.max_empty_replies:
+                return finish(STOP_MODEL_ERROR, f"the model returned an empty reply {trace['empty_replies']} time(s) "
+                                                f"(finish_reason={reply.finish_reason})")
+            continue
+
+        messages.append(assistant_message(reply))
         if not reply.tool_calls:
-            if not (reply.content or "").strip():
-                return finish(STOP_MODEL_ERROR, "the model returned an empty reply")
             return finish(STOP_ANSWERED, answer=reply.content.strip())
 
         for call in reply.tool_calls:
@@ -132,7 +140,8 @@ def run_agent(model: ChatModel, question: str, toolbox: dict[str, Tool], specs: 
             else:
                 record = execute_tool(call.name, call.arguments, toolbox, limits, guard=guard,
                                       faults=faults, remaining_seconds=remaining, sleep=sleep)
-            record.update(step=step_no, id=call.id)
+            tool = toolbox.get(call.name)
+            record.update(step=step_no, id=call.id, side_effect=bool(tool and tool.side_effect))
             trace["tool_calls"].append(record)
             messages.append({"role": "tool", "tool_call_id": call.id, "content": record["result"]})
 

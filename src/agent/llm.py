@@ -23,7 +23,10 @@ from dataclasses import dataclass, field
 import src.config as cfg
 
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
-DEFAULT_MAX_OUTPUT_TOKENS = 1024
+# Gemini 3 "thinks" before it answers, and those hidden tokens are spent from this same cap. At 1024 the model
+# sometimes used the whole cap thinking and returned an empty or cut off answer (finish_reason=length; first
+# run s04, post fix run m02). Only the tokens actually used are billed, so a higher cap costs nothing by itself.
+DEFAULT_MAX_OUTPUT_TOKENS = int(os.environ.get("AGENT_MAX_OUTPUT_TOKENS", "4096"))
 
 
 class ModelCallError(Exception):
@@ -48,9 +51,10 @@ class Reply:
     content: str | None
     tool_calls: list[ToolCall] = field(default_factory=list)
     tokens_in: int = 0
-    tokens_out: int = 0
+    tokens_out: int = 0                # ALL output tokens, including hidden reasoning (what is billed)
     latency: float = 0.0
     finish_reason: str | None = None
+    tokens_reasoning: int = 0          # the part of tokens_out the provider did not report as completion tokens
 
 
 def assistant_message(reply: Reply) -> dict:
@@ -137,13 +141,25 @@ class OpenAICompatChatModel(ChatModel):
         for c in msg.tool_calls or []:
             extra = getattr(c, "extra_content", None) or (c.model_extra or {}).get("extra_content")
             calls.append(ToolCall(c.id, c.function.name, c.function.arguments, extra))
-        usage = r.usage
+        tin, tout, hidden = _token_usage(r.usage)
         return Reply(
-            content=msg.content, tool_calls=calls,
-            tokens_in=usage.prompt_tokens if usage else 0,
-            tokens_out=usage.completion_tokens if usage else 0,
+            content=msg.content, tool_calls=calls, tokens_in=tin, tokens_out=tout,
             latency=time.perf_counter() - t0, finish_reason=r.choices[0].finish_reason,
+            tokens_reasoning=hidden,
         )
+
+
+def _token_usage(usage) -> tuple[int, int, int]:
+    """(input, output, hidden) tokens. Gemini's compat layer reports `completion_tokens` WITHOUT its hidden
+    reasoning tokens, but they are billed as output and they are spent from max_tokens. total - prompt is the
+    real output; measured 2026-11-30: cap 1024 -> completion_tokens 124, total - prompt 1020. Providers that
+    report no total fall back to completion_tokens (hidden = 0)."""
+    if usage is None:
+        return 0, 0, 0
+    tin, completion = usage.prompt_tokens or 0, usage.completion_tokens or 0
+    total = getattr(usage, "total_tokens", None) or 0
+    real_out = max(completion, total - tin) if total else completion
+    return tin, real_out, real_out - completion
 
 
 def make_chat_model(which: str | None = None) -> ChatModel:
