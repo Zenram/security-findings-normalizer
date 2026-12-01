@@ -1,7 +1,6 @@
 # Quickstart — Part 3 (Agent + MCP findings server)
 
 How to run the agent, and how to use the MCP findings server **on its own** from any MCP client.
-*(Work in progress: Steps 1–2 are covered. Memory, feedback and the final report arrive with Step 3.)*
 Module map: `AGENTS.md`. Why MCP and what the server enforces: the "Part 3" section of `README.md`.
 
 ## Setup
@@ -37,10 +36,34 @@ With `--mcp` the agent starts the MCP server itself (one process per session) an
 |---|---|
 | `--as` | Who is asking. `security` sees all 79 findings, `data` 28, `dev` 6, `devops` 7. |
 | `--mcp` | `list_findings`, `get_finding`, `find_by_cve` come from the MCP server instead of in-process. |
+| `--chat` | Interactive conversation (see below). `--user NAME` picks whose memory is used (default `default`). |
+| `--no-memory` / `--no-critic` | Run without long-term memory / without the citation critic (for before/after runs). |
 | `--read-only` | No side effects at all (no ticket drafts). |
 | `--json` | Print the full trace instead of the readable summary. |
 | `--max-steps N` | Override the step limit (default 8). |
-| `--system v2` / `--tools v3` | Prompt and tool-descriptor versions (`prompts/agent/`). |
+| `--system v3` / `--tools v5` | Prompt and tool-descriptor versions (`prompts/agent/`; these are the defaults, older versions stay runnable). |
+
+## Chat with memory and feedback (needs `GEMINI_API_KEY`)
+
+```bash
+python3 main.py --agent --chat --as security --user vlad
+you> From now on, please always answer me in Ukrainian.        # the agent calls `remember` (language=Ukrainian)
+you> /new                                                      # new conversation: history cleared, memory kept
+you> What does OWASP A01 recommend?                            # answered in Ukrainian
+you> /down Too long. Answer in at most two short sentences.    # stored as a style rule for the next answers
+you> /memory                                                   # shows the facts and rules that are remembered
+```
+
+| Command | Effect |
+|---|---|
+| `/up` | The answer was good (stores nothing). |
+| `/down <comment>` | The answer was bad. The comment becomes a style rule (form of the answer only), applied to the next answers and in later conversations. Refused if it is longer than 200 characters or looks like an order to the model. |
+| `/new` | New conversation: the short-term history is cleared; long-term memory is kept. |
+| `/memory` · `/forget` | Show / delete what is remembered about you. |
+| `/quit` | Leave. |
+
+Memory is one JSON file per user in `data/agent_memory/` (gitignored); facts and rules expire after 30 days. The chat log of every turn is
+`outbox/chats/<user>.jsonl` (gitignored). **Memory never changes who you are:** access comes from `--as`, not from anything you tell the agent.
 
 ## Run the task suite (paid)
 
@@ -50,8 +73,15 @@ python3 main.py --agent-evals --tag mytry --only f01,a01,a02              # paid
 python3 main.py --agent-evals --mcp --tag mytry-mcp --only a01,a02,m01    # same tasks over MCP
 ```
 
-Results go to `evals/agent/results/<tag>/` (`summary.json` + one trace per task). `first_run/` is protected and is
-never overwritten. Measured cost so far: the 7 tasks above over MCP cost about **$0.18**; a full 25-task run is about **$0.46**.
+Results go to `evals/agent/results/<tag>/` (`summary.json` + one trace per task run). `first_run/` is protected and is
+never overwritten. The suite has 35 tasks, including scripted multi-turn tasks for memory and feedback (`script` in `tasks.json`).
+
+```bash
+python3 main.py --agent-evals --repeat 3 --tag step3_final        # the final N=3 run (paid, see REPORT_PART3.md for the measured cost)
+python3 main.py --agent-evals --no-critic --system v2 --tools v3 --tag base --only c01,c02,i01,i02,k01,k02   # the old prompt, for a before/after
+python3 scripts/feedback_demo.py                                  # paid: the before/after of /down on the real model
+python3 scripts/make_report_part3.py                              # free: regenerates REPORT_PART3.md from evals/agent/results/
+```
 
 ---
 
@@ -129,6 +159,6 @@ Try these to see the access rules in your client (as `data`; the finding belongs
 
 ## Cost (paid model)
 
-Only live agent runs call the API (`gemini-3.5-flash`); the MCP server, tests and `--lint` are free. All dollar figures
-use the Part 2 prices still in `.env`, which have **not** been rechecked yet. Cost per 1,000 requests will be generated
-from `evals/agent/results/` for `REPORT_PART3.md`, not typed here.
+Only live agent runs call the API (`gemini-3.5-flash`); the MCP server, tests, `--lint` and the report generator are free.
+Cost per task and **cost per 1,000 requests** are generated from `evals/agent/results/` into `REPORT_PART3.md` (section 2), not typed here.
+Prices come from `.env` (`GEMINI_INPUT_PRICE_PER_1K`, `GEMINI_OUTPUT_PRICE_PER_1K`); the report says how they were checked.

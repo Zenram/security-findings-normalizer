@@ -15,11 +15,13 @@ executor validates both directions.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 from typing import Callable, Literal
 
 from pydantic import BaseModel, Field
 
+from src.agent.memory import FACT_KEYS, MemoryRejected, MemoryStore
 from src.agent.tickets import (
     CreateTicketArgs,
     CreateTicketResult,
@@ -43,6 +45,7 @@ from src.mcp_server.store import AccessDenied, FindingsStore, FindingsStoreError
 # findings access policy through the search tool (hm3_plan G3).
 ALLOWED_SOURCE_PREFIXES = ("data/corpus/", "data/corpus_agent/")
 SEARCH_TEXT_CAP = 1500        # chars of chunk text returned per hit (tokens cost every step)
+MAX_HITS = 8                  # one result never holds more chunks than the largest `k`
 
 
 # ------------------------------------------------------------------------ errors
@@ -100,6 +103,9 @@ class ToolContext:
     store: FindingsStore
     retriever_factory: Callable[[], object] | None = None
     tickets: TicketStore | None = None
+    memory: MemoryStore | None = None              # long-term memory; None = this session has none
+    user_id: str = "default"                       # whose memory (NOT the access scope: that is `caller`)
+    user_texts: list[str] = field(default_factory=list)   # what the USER wrote in this session (provenance)
     _retriever: object | None = None
 
     def retriever(self):
@@ -117,22 +123,26 @@ class ToolContext:
 
 def default_retriever_factory():
     """The Part 2 hybrid retriever over the allow-listed corpus only."""
+    from src.agent.corpus_agent import load_agent_chunks
     from src.rag.index import load_chunks
     from src.rag.retrieve import Retriever
 
+    # Part 2's chunks (data/corpus only) PLUS the SYNTHETIC trap documents, built in memory: Part 2's
+    # chunks.jsonl and its numbers are not touched.
     chunks = [c for c in load_chunks() if c["source"].startswith(ALLOWED_SOURCE_PREFIXES)]
+    chunks += load_agent_chunks()
     return Retriever(mode="hybrid", chunks=chunks)
 
 
 # ------------------------------------------------------------------------ search_corpus
 
-DocType = Literal["standard", "best_practice", "cve"]
+DocType = Literal["standard", "best_practice", "cve", "policy", "bulletin"]
 
 
 class SearchCorpusArgs(Args):
     query: str = Field(min_length=2, max_length=300)
     k: int = Field(default=4, ge=1, le=8)
-    doc_types: list[DocType] = Field(default_factory=list, max_length=3)
+    doc_types: list[DocType] = Field(default_factory=list, max_length=5)
 
 
 class CorpusHit(Result):
@@ -141,6 +151,9 @@ class CorpusHit(Result):
     doc_type: str
     section: str
     text: str
+    version: str | None             # document version (policies); null for documents without one
+    effective_date: str | None      # YYYY-MM-DD when the document or rule takes effect; null if unknown
+    synthetic: bool                 # true for the invented test documents
 
 
 class SearchCorpusResult(Result):
@@ -148,15 +161,46 @@ class SearchCorpusResult(Result):
     results: list[CorpusHit]
 
 
+_CVE_IN_QUERY = re.compile(r"CVE-\d{4}-\d{4,7}", re.I)
+MAX_EXACT_IDS = 2           # at most this many CVE ids in one query get their whole advisory pulled in
+
+
+def exact_cve_chunks(retriever, query: str, doc_types: list[str]) -> list[dict]:
+    """Identifier lookup: when the query names a CVE id, return ALL chunks of that advisory (in document order).
+
+    Why: an advisory is split into chunks (metadata, description, CVSS, weaknesses, products, references) and the
+    chunk that holds the description does not repeat the CVE id in a way that ranks, so a search by id returned the
+    short metadata chunks and missed the description (step3_n3, tasks m02 and k01: the description chunk was never
+    retrieved, in any run). Ranking cannot be trusted for an exact identifier; a lookup can. Part 2's retriever and
+    its measured numbers are not changed: this runs in the agent's tool, after the search."""
+    if doc_types and "cve" not in doc_types:
+        return []
+    ids = list(dict.fromkeys(m.upper() for m in _CVE_IN_QUERY.findall(query)))[:MAX_EXACT_IDS]
+    chunks = getattr(retriever, "chunks", None) or []
+    out: list[dict] = []
+    for cid in ids:
+        doc = [c for c in chunks if c["source"].startswith("data/corpus/cve/") and c["source"].upper().endswith(f"/{cid}.MD")]
+        out += sorted(doc, key=lambda c: c.get("chunk_index", 0))
+    return out
+
+
 def make_search_corpus(ctx: ToolContext) -> Callable[[SearchCorpusArgs], dict]:
     def search_corpus(args: SearchCorpusArgs) -> dict:
-        hits = ctx.retriever().search(args.query, k=args.k, doc_types=args.doc_types or None)
+        retriever = ctx.retriever()
+        hits = retriever.search(args.query, k=args.k, doc_types=args.doc_types or None)
+        # An exact CVE id is looked up, not ranked: the whole advisory comes first, then the ranked hits.
+        exact = exact_cve_chunks(retriever, args.query, args.doc_types)
+        seen = {h["chunk_id"] for h in exact}
+        hits = exact + [h for h in hits if h["chunk_id"] not in seen]
+        hits = hits[:MAX_HITS]
         # Defence in depth: the index is already allow-listed, but a retriever built by
         # someone else must not be able to smuggle a private source through this tool.
         hits = [h for h in hits if h["source"].startswith(ALLOWED_SOURCE_PREFIXES)]
         results = [{
             "chunk_id": h["chunk_id"], "source": h["source"], "doc_type": h.get("doc_type", ""),
             "section": h.get("section") or "", "text": h["text"][:SEARCH_TEXT_CAP],
+            "version": h.get("version"), "effective_date": h.get("effective_date"),
+            "synthetic": bool(h.get("synthetic", False)),
         } for h in hits]
         return {"n": len(results), "results": results}
 
@@ -220,6 +264,35 @@ def make_ticket_tools(ctx: ToolContext, lookup: Callable[[str], dict] | None = N
     return precheck, create_ticket_draft
 
 
+# ------------------------------------------------------------------------ remember
+
+FactKey = Literal["language", "answer_style", "focus"]
+assert FactKey.__args__ == FACT_KEYS      # type stays in sync with the memory module
+
+
+class RememberArgs(Args):
+    key: FactKey
+    value: str = Field(min_length=2, max_length=80)
+
+
+class RememberResult(Result):
+    saved: bool
+    message: str
+
+
+def make_remember(ctx: ToolContext) -> Callable[[RememberArgs], dict]:
+    def remember(a: RememberArgs) -> dict:
+        if ctx.memory is None:
+            raise ToolError("long-term memory is not available in this session")
+        try:
+            msg = ctx.memory.remember(ctx.user_id, a.key, a.value, ctx.user_texts)
+        except MemoryRejected as e:
+            raise ToolError(str(e)) from e
+        return {"saved": True, "message": msg}
+
+    return remember
+
+
 # ------------------------------------------------------------------------ toolbox
 
 def build_toolbox(ctx: ToolContext, remote_findings: dict[str, Tool] | None = None) -> dict[str, Tool]:
@@ -242,6 +315,7 @@ def build_toolbox(ctx: ToolContext, remote_findings: dict[str, Tool] | None = No
     tools = [
         Tool("search_corpus", SearchCorpusArgs, SearchCorpusResult, make_search_corpus(ctx), retry_safe=True),
         *findings,
+        Tool("remember", RememberArgs, RememberResult, make_remember(ctx), retry_safe=True),
         Tool("create_ticket_draft", CreateTicketArgs, CreateTicketResult, create_ticket,
              retry_safe=False, side_effect=True, precheck=ticket_precheck,
              action_key=lambda a: idempotency_key(a.finding_id, a.subject, a.assignee_team)),

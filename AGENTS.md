@@ -47,6 +47,10 @@ page; add a line every time a coding agent gets something wrong (and log it in
 - MCP: the server's stdout is the protocol (never `print()` there); identity is the `CALLER_TEAM` env var of the server
   process, never a tool argument; the MCP SDK wraps server errors as `Error executing tool X: ...`, so match the
   `ACCESS DENIED: ` marker anywhere in the text, not at the start. Test with `--mcp` runs only after `pytest` is green.
+- Memory (`src/agent/memory.py`): `remember` is accepted only if the value is in the USER'S OWN messages of this session; access or
+  identity claims are never stored; identity is always the session's `caller`. Entries expire after 30 days (checked on read).
+- A check that a model can satisfy with a version number or a word from its own knowledge is not a check: after a green run, look at the
+  answers, not only at PASS (the 25/25 of `fix2` hid an outside-knowledge pass in `m02`).
 - Tool results must stay small: lists are capped and the executor refuses results over `max_result_chars`.
 - After renaming or moving a file, grep for its old name (tests, docs, workflows) before committing.
 - `docs/AGENT_LOG.md` is gitignored (maintainer decision, PR #8): keep writing it, it is local only.
