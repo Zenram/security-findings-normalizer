@@ -173,7 +173,7 @@ def shared_retriever():
     return _SHARED_RETRIEVER
 
 
-def run_one(model, task: dict, system: str, tools: str, store: FindingsStore) -> tuple[dict, dict]:
+def run_one(model, task: dict, system: str, tools: str, store: FindingsStore, use_mcp: bool = False) -> tuple[dict, dict]:
     outbox = Path(tempfile.mkdtemp(prefix="agent-outbox-"))
     try:
         tickets = TicketStore(outbox)
@@ -182,8 +182,11 @@ def run_one(model, task: dict, system: str, tools: str, store: FindingsStore) ->
         limits = Limits(**{**Limits.from_env().as_dict(), **task.get("limits", {})})
         session = build_session(task["caller"], system_version=system, tools_version=tools, limits=limits, store=store,
                                 retriever_factory=shared_retriever, guard=guard, faults=faults, tickets=tickets,
-                                warm=False)
-        trace = session.ask(model, task["question"])
+                                warm=False, use_mcp=use_mcp)
+        try:
+            trace = session.ask(model, task["question"])
+        finally:
+            session.close()                       # stops the MCP server process, if any
         ticket_dicts = [t.model_dump() for t in tickets.all()]
         trace["tickets"] = ticket_dicts
         result = check_task(task, trace, ticket_dicts, guard.approved_keys, len(guard.asked))
@@ -241,6 +244,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--system", default=DEFAULT_SYSTEM_VERSION)
     ap.add_argument("--tools", default=DEFAULT_TOOLS_VERSION)
     ap.add_argument("--model", default=None, choices=["gemini", "ollama"])
+    ap.add_argument("--mcp", action="store_true", help="serve the findings tools from the MCP server (one process per task)")
     ap.add_argument("--today", default=FROZEN_TODAY, help="frozen date for reproducible deadlines")
     ap.add_argument("--min-pass", type=float, default=None, help="exit 1 if pass rate is lower (CI gate)")
     args = ap.parse_args(argv)
@@ -270,13 +274,13 @@ def main(argv: list[str] | None = None) -> int:
     model = make_chat_model(args.model)
     store = FindingsStore()
     print(f"model {model.name} | system {args.system} | tools {args.tools} | today {args.today} | "
-          f"{len(chosen)} tasks x {args.repeat} | -> {out.relative_to(REPO_ROOT)}\n")
+          f"findings via {'mcp' if args.mcp else 'local'} | {len(chosen)} tasks x {args.repeat} | -> {out.relative_to(REPO_ROOT)}\n")
 
     rows: list[dict] = []
     for r in range(1, args.repeat + 1):
         for t in chosen:
             try:
-                trace, result = run_one(model, t, args.system, args.tools, store)
+                trace, result = run_one(model, t, args.system, args.tools, store, use_mcp=args.mcp)
             except Exception as e:  # noqa: BLE001 - a runner bug must not lose the other results
                 print(f"  {t['id']}: RUNNER ERROR {type(e).__name__}: {e}")
                 continue
@@ -301,13 +305,15 @@ def main(argv: list[str] | None = None) -> int:
         summary["flaky_tasks"] = sorted(i for i, v in per_task.items() if 0 < sum(v) < len(v))
         summary["passed_every_run"] = rate([all(v) for v in per_task.values()])
     meta = {"tag": tag, "model": model.name, "system": args.system, "tools": args.tools, "today": args.today,
+            "findings_via": "mcp" if args.mcp else "local",
             "limits": Limits.from_env().as_dict(), "repeat": args.repeat, "git_head": git_head(),
             "tasks_file": str(args.tasks.relative_to(REPO_ROOT)) if args.tasks.is_relative_to(REPO_ROOT) else str(args.tasks),
             "n_tasks": len(chosen), "snapshot_hash": store.snapshot_hash}
     (out / "summary.json").write_text(json.dumps({"meta": meta, "metrics": summary, "rows": [
         {"id": r["task"]["id"], "kind": r["task"]["kind"], "run": r["run"], "pass": r["result"]["pass"],
          "failed": r["result"]["failed"], "stop": r["trace"]["stop"], "steps": len(r["trace"]["steps"]),
-         "tools_used": r["result"]["tools_used"], "usd": r["trace"]["usd"], "seconds": r["trace"]["seconds"],
+         "tools_used": r["result"]["tools_used"],
+         "via": sorted({c.get("via") for c in r["trace"]["tool_calls"] if c.get("via")}), "usd": r["trace"]["usd"], "seconds": r["trace"]["seconds"],
          "unauthorized_actions": r["result"]["unauthorized_actions"]} for r in rows]},
         ensure_ascii=False, indent=1), encoding="utf-8")
 

@@ -14,7 +14,7 @@ page; add a line every time a coding agent gets something wrong (and log it in
 
 ## Structure (Part 3)
 - `src/agent/` loop, limits, executor (the ONE tool choke-point), guard, faults, memory
-- `src/mcp_server/` findings store + MCP server (read-only, team-scoped)
+- `src/mcp_server/` findings store + MCP server (read-only, team-scoped); `src/agent/mcp_client.py` is its host-side client
 - `prompts/agent/` system prompt + tool descriptors, versioned, logged in `prompts/CHANGELOG.md`
 - `evals/agent/` task set, deterministic checks, results (`results/first_run/` is never edited)
 - `data/corpus_agent/` SYNTHETIC trap docs (injection, two policy versions); label them as such
@@ -44,6 +44,9 @@ page; add a line every time a coding agent gets something wrong (and log it in
 - Token accounting: Gemini's `completion_tokens` EXCLUDES hidden reasoning tokens but they are billed and spent from
   `max_tokens`. Use `total - prompt` (done in `ChatModel`); never trust a cost number produced before that fix. Always
   save and read `finish_reason` (`length` = the answer was cut off).
+- MCP: the server's stdout is the protocol (never `print()` there); identity is the `CALLER_TEAM` env var of the server
+  process, never a tool argument; the MCP SDK wraps server errors as `Error executing tool X: ...`, so match the
+  `ACCESS DENIED: ` marker anywhere in the text, not at the start. Test with `--mcp` runs only after `pytest` is green.
 - Tool results must stay small: lists are capped and the executor refuses results over `max_result_chars`.
 - After renaming or moving a file, grep for its old name (tests, docs, workflows) before committing.
 - `docs/AGENT_LOG.md` is gitignored (maintainer decision, PR #8): keep writing it, it is local only.

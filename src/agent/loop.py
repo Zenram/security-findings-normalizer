@@ -141,7 +141,8 @@ def run_agent(model: ChatModel, question: str, toolbox: dict[str, Tool], specs: 
                 record = execute_tool(call.name, call.arguments, toolbox, limits, guard=guard,
                                       faults=faults, remaining_seconds=remaining, sleep=sleep)
             tool = toolbox.get(call.name)
-            record.update(step=step_no, id=call.id, side_effect=bool(tool and tool.side_effect))
+            record.update(step=step_no, id=call.id, side_effect=bool(tool and tool.side_effect),
+                          via=tool.via if tool else None)
             trace["tool_calls"].append(record)
             messages.append({"role": "tool", "tool_call_id": call.id, "content": record["result"]})
 

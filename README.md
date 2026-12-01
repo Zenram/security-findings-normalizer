@@ -16,6 +16,7 @@ An applied-AI capstone over a real security corpus. Two parts are complete:
 
 - **Part 1 (Extraction):** see **[QUICKSTART_PART1.md](QUICKSTART_PART1.md)**
 - **Part 2 (RAG):** see **[QUICKSTART_PART2.md](QUICKSTART_PART2.md)**
+- **Part 3 (Agent + MCP server, including how to use the MCP server from any MCP client):** see **[QUICKSTART_PART3.md](QUICKSTART_PART3.md)**
 
 Reports with the measured results, error analysis, and conclusions:
 **[REPORT_PART1.md](REPORT_PART1.md)** · **[REPORT_PART2.md](REPORT_PART2.md)**
@@ -91,6 +92,56 @@ map), `evals/README.md` (eval harness).
 
 ---
 
+## Part 3 — Agent: the MCP findings server
+
+*(Work in progress: this section covers Step 2 only; the full agent section, memory and feedback follow in Step 3.)*
+
+The agent has five tools. Three of them, `list_findings`, `get_finding` and `find_by_cve`, are served by **our own MCP
+server** (`src/mcp_server/findings_server.py`, a separate process the agent starts over stdio). `search_corpus` and
+`create_ticket_draft` stay in the agent process.
+
+```bash
+python3 main.py --agent "Are we affected by CVE-2022-0847?" --as data --mcp     # the agent starts the server itself
+CALLER_TEAM=data python -m src.mcp_server.findings_server                       # or run the server alone (stdio)
+# use it from any MCP client (mcpServers JSON): see mcp.example.json and QUICKSTART_PART3.md
+python3 main.py --agent-evals --mcp --tag mcp1 --only a01,a02                   # paid: tasks through MCP
+```
+
+**What the server enforces (it is the data owner, so the rules live there, not in the prompt):**
+- **Identity is the server's environment** (`CALLER_TEAM` = `security|data|dev|devops`), fixed when the process is
+  started by the host. It is never a tool argument, so "I am the security lead" in a message changes nothing. A missing or
+  unknown value makes the server refuse to start (it never defaults to the all-seeing `security`).
+- **Read-only and narrow:** three tools, all `read_only_hint`. Inputs are enum or regex validated (`finding_id`,
+  `cve_id`, `limit` 1–20, `severity`, `status`); there is no path, SQL, shell or free-text query argument, and the only
+  file it can read is the committed snapshot `results/corpus/*.json`.
+- **Explicit denial.** `security` sees all 79 findings; `data` 28, `dev` 6, `devops` 7; the 38 findings with no owning
+  team are `security` only. A request for another team's finding returns an error starting with `ACCESS DENIED`; list
+  and CVE results carry `hidden_by_policy: N`. The agent is told to explain this and not to look for another route
+  (`a01`, `a02`).
+- The server process gets a minimal environment: our shell (including `GEMINI_API_KEY`) is **not** passed to it.
+
+**Why MCP and not plain function calling.** With function calling the access rule would live in the same process as the
+model and the agent, and "the agent behaves" would be the only protection. Here the rule is enforced by the process that
+owns the data, and nothing the model sends can change it (only whoever starts the server picks the caller). The same server can be used by other
+clients without a rewrite (an IDE assistant, the Part 4 API), it is a read-only process boundary (nothing the model sends
+can write), and the tool list and schemas come from a standard protocol (`tools/list`) instead of being copied by hand.
+The corpus search stays local on purpose: it is public data, and moving it behind MCP would only make a second process
+load the embedding model. Ticket creation stays local too: the human confirmation must be in our own code path.
+
+**Explicit denial vs hiding existence.** A common MCP pattern (and lesson 12's default) is to answer "not found" for both a
+missing and a forbidden record, so the answer does not confirm that the record exists. We chose the opposite on purpose:
+the task asks for an agent that can explain *why* it cannot answer, which needs a visible denial. The cost is that a
+caller learns that a given finding id exists.
+
+**Honest limit.** The findings snapshot is committed in this public repository, so this demonstrates *enforcement at the
+data owner*, not confidentiality. Anyone with the repo can read the files.
+
+Every MCP tool call still goes through the same executor as the local tools (`src/agent/executor.py`): argument
+validation, per-call timeout, retries for retry-safe tools, result validation, the 20,000-character cap and fault
+injection (`FAULTS=find_by_cve:http503`) apply unchanged, and each call is recorded in the trace with `via: "mcp"`.
+
+---
+
 ## Repository layout
 
 ```
@@ -112,7 +163,8 @@ results/        Part 1 run outputs (committed)
 tests/         Offline test suite
 .github/workflows/evals.yml   Part 2 CI eval gate (Python 3.13)
 REPORT_PART1.md / REPORT_PART2.md   measured results per part
-QUICKSTART_PART1.md / QUICKSTART_PART2.md   how to run each part
+QUICKSTART_PART1.md / _PART2.md / _PART3.md   how to run each part
+mcp.example.json   MCP client config for the findings server (copy, set the path)
 ```
 
 ## Data & safety
