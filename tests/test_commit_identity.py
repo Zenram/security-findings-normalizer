@@ -120,6 +120,12 @@ def test_expected_committer_can_be_overridden_by_env(repo, monkeypatch):
 # ------------------------------------------------------------------ pre-commit hook
 
 def install_hooks(repo):
+    # `.githooks/` is untracked on purpose (local, never committed), so a clean checkout such as CI does not
+    # have it. The hook tests need the real files, so they are skipped there instead of failing. The shared
+    # script (the actual rule set, tracked) is still tested everywhere by the tests above.
+    missing = [h for h in ("pre-commit", "pre-push") if not (HOOKS / h).is_file()]
+    if missing:
+        pytest.skip(f"local hook(s) {missing} are not in this checkout (.githooks/ is untracked by design)")
     hooks = repo / ".githooks"
     hooks.mkdir()
     for h in ("pre-commit", "pre-push"):
