@@ -268,7 +268,7 @@ def test_mcp_tools_are_marked_and_search_and_tickets_stay_local(conns):
     tb = mcp_toolbox(conns("data"), "data")
     assert {n: t.via for n, t in tb.items()} == {
         "search_corpus": "local", "list_findings": "mcp", "get_finding": "mcp",
-        "find_by_cve": "mcp", "create_ticket_draft": "local"}
+        "find_by_cve": "mcp", "remember": "local", "create_ticket_draft": "local"}
 
 
 def test_executor_turns_an_mcp_denial_into_the_same_status_as_a_local_one(conns):

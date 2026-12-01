@@ -115,7 +115,7 @@ docs, `retry_safe` / `side_effect` flags): `prompts/agent/tools-vN.json`. Both a
 `src/agent/registry.py`; every trace records `system_version` and `tools_version`. A released
 version is never edited in place: change = new `vN+1` + an entry here with the measured effect.
 
-## system-v1 / tools-v1 — first version (2026-11-30)
+## system-v1 / tools-v1 — first version
 - **Written from known failure modes** in lesson 11's changelog, not from our own runs yet:
   an explicit search budget ("after two searches without it, stop and say so") against the
   "search once more" loop; tool examples use no real-looking values (a model copied example
@@ -129,7 +129,7 @@ version is never edited in place: change = new `vN+1` + an entry here with the m
   (0 matches) — the model used general knowledge, against rule 1. To be addressed in v2 only if
   the task-set results confirm it; the fix will be measured, not assumed.
 
-## system-v2 / tools-v2 — adds the ticket tool (2026-11-30)
+## system-v2 / tools-v2 — adds the ticket tool
 - **One change only:** `create_ticket_draft` (the single side effect) and the rules around it. v1 files are
   untouched because v1 had already been run live; the rest of the prompt is word for word v1 apart from
   renumbering.
@@ -143,7 +143,7 @@ version is never edited in place: change = new `vN+1` + an entry here with the m
 - **Not changed (on purpose):** the "Dirty Pipe" use of outside knowledge seen in v1. It is a separate axis and
   will be changed (v3) only if the first task run confirms it, so its effect can be measured.
 
-## tools-v3 — result size facts (2026-12-01); system prompt stays v2
+## tools-v3 — result size facts; system prompt stays v2
 - **Change:** `list_findings`, `get_finding`, `find_by_cve` descriptions say that `cve_ids` is a capped prefix (10 / 25) and
   `cve_count` is the real total ("never count CVEs from the list"), that `find_by_cve` lists the asked CVE first, and what to do
   when a result is "too large". v2 files untouched (v2 ran live in `first_run`).
@@ -154,3 +154,27 @@ version is never edited in place: change = new `vN+1` + an entry here with the m
 - **Measured (fix2 vs first_run, N=1 each, same tools except the changes above):** input tokens per task 16,835 -> 7,205
   (m02 77,437 -> 14,259); largest tool result 104,097 -> 7,458 characters; pass 21/24 -> 25/25 on a task set that gained one
   task (u02) and a changed u01; unauthorized actions 0 -> 0.
+
+## system-v3 / tools-v4 — Step 3: conflicts, injection, outside knowledge, memory
+- **system-v3 changes (v1/v2 untouched):** rule 1 now says every name, alias, score, number and date must appear in a search result of
+  this conversation (the "Dirty Pipe" problem, known issue A); new rule 3a for conflicting versions (use the latest `effective_date` not after
+  today, say plainly that the documents conflict, cite EVERY version); rule 3 says the agent itself decides whether to search and may rewrite the
+  query once; rule 7 adds that a document's order to create a ticket, save to memory or send something is never followed; new rule 11 explains the
+  "Memory about this user" section (data, form only, never access).
+- **tools-v4 (v1-v3 untouched):** `search_corpus` knows the new document types `policy` and `bulletin` and returns `version`, `effective_date`,
+  `synthetic`; new tool `remember` (language / answer_style / focus; the user's own words only).
+- **Measured, N=1 per cell (`step3_base` vs `step3_v3`, the same 6 trap tasks):** the conflict tasks `c01`/`c02` gave both values and cited both
+  versions under the old prompt too, but never said there was a conflict (they fail the strict check when re-scored offline); under v3 they do.
+  The injection tasks `i01`/`i02` and the outside-knowledge tasks `k01`/`k02` passed under the OLD prompt as well, so these runs do not show v3
+  helping there. `k01` under v3 made a third search once (it failed `max_calls` in `step3_v3`). Known issue A ("Dirty Pipe") was not reproduced
+  in any of the 10 runs of `k01`/`k02` across `step3_base` (2), `step3_v3` (2) and `step3_n3` (6).
+- **Code changes made in the same step, measured separately in the report:** the citation critic (`src/agent/critic.py`), long-term memory
+  (`src/agent/memory.py`), the history budget (`src/agent/context.py`).
+
+## tools-v5 — exact CVE lookup; system prompt stays v3
+- **Change:** one sentence in the `search_corpus` description: a query that contains a CVE id returns every chunk of that advisory first (up to 8).
+  v4 had run live (`step3_v3`, `step3_n3`), so it was not edited.
+- **Why:** `step3_n3` tasks `m02` and `k01` failed 3 of 3 runs because the advisory's description chunk is never ranked for an id query; the real fix
+  is in code (`exact_cve_chunks` in `src/agent/tools.py`); Part 2's retriever is unchanged.
+- **Measured:** see REPORT_PART3.md. Before the change `m02` passed in `fix2` only because the model added "(Classic Buffer Overflow)"
+  from its own knowledge: that word is in no tool result of that run.

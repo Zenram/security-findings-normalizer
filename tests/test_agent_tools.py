@@ -158,7 +158,7 @@ def test_search_corpus_caps_text_and_validates_args(store):
 
 # ---------------------------------------------------------------- descriptors / specs
 
-@pytest.mark.parametrize("version,n_tools", [("v1", 4), ("v2", 5), ("v3", 5)])
+@pytest.mark.parametrize("version,n_tools", [("v1", 4), ("v2", 5), ("v3", 5), ("v4", 6), ("v5", 6)])
 def test_descriptors_pass_lint(store, version, n_tools):
     d = load_descriptors(version)
     tb = select_tools(_toolbox(store), d)

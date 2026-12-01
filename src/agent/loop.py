@@ -65,19 +65,26 @@ def _public_messages(messages: list[dict]) -> list[dict]:
     return out
 
 
+MAX_CRITIC_RETRIES = 1     # one automatic correction request per answer, then the answer goes out as is
+
+
 def run_agent(model: ChatModel, question: str, toolbox: dict[str, Tool], specs: list[dict],
               system: str, limits: Limits, *, guard=None, faults=None,
+              history: list[dict] | None = None,
+              critic: Callable[[str, list[dict]], str | None] | None = None,
               clock: Callable[[], float] = time.monotonic,
               sleep: Callable[[float], None] = time.sleep) -> dict:
+    """`history` = earlier user/assistant turns of this conversation (already budgeted by the caller);
+    `critic(answer, tool_calls)` returns None or a correction message (see critic.py)."""
     started = clock()
-    messages: list[dict] = [{"role": "system", "content": system},
+    messages: list[dict] = [{"role": "system", "content": system}, *(history or []),
                             {"role": "user", "content": question}]
     trace: dict = {
         "question": question, "answer": None, "stop": None, "stop_detail": "",
         "model": model.name, "limits": limits.as_dict(),
         "steps": [], "tool_calls": [], "tokens_in": 0, "tokens_out": 0,
         "usd": 0.0, "usd_known": True, "seconds": 0.0, "partial": None, "pending_action": None,
-        "empty_replies": 0, "messages": [],
+        "empty_replies": 0, "messages": [], "critic": [], "history_messages": len(history or []),
     }
 
     def elapsed() -> float:
@@ -127,7 +134,14 @@ def run_agent(model: ChatModel, question: str, toolbox: dict[str, Tool], specs: 
 
         messages.append(assistant_message(reply))
         if not reply.tool_calls:
-            return finish(STOP_ANSWERED, answer=reply.content.strip())
+            answer = reply.content.strip()
+            verdict = critic(answer, trace["tool_calls"]) if critic else None
+            if verdict and len(trace["critic"]) < MAX_CRITIC_RETRIES:
+                # The answer is NOT shown yet: send one automatic correction request and let the model retry.
+                trace["critic"].append({"step": step_no, "message": verdict, "rejected_answer": answer})
+                messages.append({"role": "user", "content": f"[automatic check, not from the user] {verdict}"})
+                continue
+            return finish(STOP_ANSWERED, answer=answer)
 
         for call in reply.tool_calls:
             remaining = limits.max_seconds - elapsed()
