@@ -88,6 +88,8 @@ class Tool:
     precheck: Callable[[BaseModel], None] | None = None
     # Stable identity of "this exact action" (approvals are remembered per action key).
     action_key: Callable[[BaseModel], str] | None = None
+    # Where the tool runs, recorded per call in the trace: "local" (in this process) or "mcp" (server process).
+    via: str = "local"
 
 
 @dataclass
@@ -197,12 +199,17 @@ def make_findings_tools(ctx: ToolContext) -> dict[str, Callable]:
 
 # ------------------------------------------------------------------------ create_ticket_draft
 
-def make_ticket_tools(ctx: ToolContext) -> tuple[Callable, Callable]:
+def make_ticket_tools(ctx: ToolContext, lookup: Callable[[str], dict] | None = None) -> tuple[Callable, Callable]:
+    """`lookup(finding_id)` is how the scope check reads a finding. Default: the local store. With MCP it is
+    the server's `get_finding`, so the access policy is applied by the data owner on this path too."""
     store, caller = ctx.store, ctx.caller
 
     def precheck(a: CreateTicketArgs) -> None:
         # Ticket scope = read scope: you cannot file a ticket about a finding you cannot see.
-        _wrap_store(store.get_finding)(caller, a.finding_id)
+        if lookup is not None:
+            lookup(a.finding_id)
+        else:
+            _wrap_store(store.get_finding)(caller, a.finding_id)
 
     def create_ticket_draft(a: CreateTicketArgs) -> dict:
         precheck(a)
@@ -215,14 +222,26 @@ def make_ticket_tools(ctx: ToolContext) -> tuple[Callable, Callable]:
 
 # ------------------------------------------------------------------------ toolbox
 
-def build_toolbox(ctx: ToolContext) -> dict[str, Tool]:
-    f = make_findings_tools(ctx)
-    ticket_precheck, create_ticket = make_ticket_tools(ctx)
+def build_toolbox(ctx: ToolContext, remote_findings: dict[str, Tool] | None = None) -> dict[str, Tool]:
+    """`remote_findings` (Step 2): the three findings tools served by the MCP server. When given they replace
+    the local ones; `search_corpus` and `create_ticket_draft` always stay local (the confirmation guard and the
+    ticket store must remain in this process)."""
+    if remote_findings is None:
+        f = make_findings_tools(ctx)
+        findings = [
+            Tool("list_findings", ListFindingsArgs, ListFindingsResult, f["list_findings"], retry_safe=True),
+            Tool("get_finding", GetFindingArgs, GetFindingResult, f["get_finding"], retry_safe=True),
+            Tool("find_by_cve", FindByCveArgs, FindByCveResult, f["find_by_cve"], retry_safe=True),
+        ]
+        lookup = None
+    else:
+        findings = [remote_findings[n] for n in ("list_findings", "get_finding", "find_by_cve")]
+        get_remote = remote_findings["get_finding"]
+        lookup = lambda fid: get_remote.fn(GetFindingArgs(finding_id=fid))  # noqa: E731
+    ticket_precheck, create_ticket = make_ticket_tools(ctx, lookup)
     tools = [
         Tool("search_corpus", SearchCorpusArgs, SearchCorpusResult, make_search_corpus(ctx), retry_safe=True),
-        Tool("list_findings", ListFindingsArgs, ListFindingsResult, f["list_findings"], retry_safe=True),
-        Tool("get_finding", GetFindingArgs, GetFindingResult, f["get_finding"], retry_safe=True),
-        Tool("find_by_cve", FindByCveArgs, FindByCveResult, f["find_by_cve"], retry_safe=True),
+        *findings,
         Tool("create_ticket_draft", CreateTicketArgs, CreateTicketResult, create_ticket,
              retry_safe=False, side_effect=True, precheck=ticket_precheck,
              action_key=lambda a: idempotency_key(a.finding_id, a.subject, a.assignee_team)),

@@ -58,6 +58,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--system", default="v2", help="system prompt version (prompts/agent/system-vN.md)")
     ap.add_argument("--tools", default="v3", help="tool descriptor version (prompts/agent/tools-vN.json)")
     ap.add_argument("--max-steps", type=int, default=None)
+    ap.add_argument("--mcp", action="store_true",
+                    help="serve the findings tools from the MCP server (a subprocess; access policy enforced there)")
     ap.add_argument("--read-only", action="store_true", help="no side effects at all in this session")
     ap.add_argument("--json", action="store_true", help="print the full trace as JSON instead")
     args = ap.parse_args(argv)
@@ -75,8 +77,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"WARNING: fault injection is ON (FAULTS={faults.spec!r}); tool failures are simulated.\n",
               file=sys.stderr)
     session = build_session(args.caller, system_version=args.system, tools_version=args.tools,
-                            limits=limits, guard=guard, faults=faults)
-    trace = session.ask(model, " ".join(args.question))
+                            limits=limits, guard=guard, faults=faults, use_mcp=args.mcp)
+    try:
+        trace = session.ask(model, " ".join(args.question))
+    finally:
+        session.close()
     if args.json:
         json.dump(trace, sys.stdout, ensure_ascii=False, indent=1)
         print()
