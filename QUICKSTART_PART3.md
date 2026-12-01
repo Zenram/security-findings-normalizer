@@ -6,16 +6,40 @@ Module map: `AGENTS.md`. Why MCP and what the server enforces: the "Part 3" sect
 ## Setup
 
 ```bash
-python3.13 -m venv .venv && source .venv/bin/activate
+python3.13 -m venv .venv && source .venv/bin/activate     # 3.10+ is supported by the dependencies; 3.13 is what CI and the runs use
 pip install -r requirements.txt
-cp .env.example .env                 # prices etc.; the agent reads GEMINI_API_KEY from your shell
-export GEMINI_API_KEY=...            # only needed for live agent runs, never for the MCP server
+cp .env.example .env                 # then put your key into .env: GEMINI_API_KEY=...  (the code loads .env itself)
 ```
+
+Keys live in `.env` only (gitignored; `.env.example` is the only env file in the repository). `.env.example` already carries the
+Gemini prices the agent needs for its dollar budget and for the cost figures. The key is needed only for live agent runs, never for the MCP
+server, the tests or `--lint`. The first `make agent` on a fresh clone also builds the Part 2 index (`make` runs `python3 main.py --ingest` by itself, free, no key) and
+downloads the embedding model once: measured **about 1.5 minutes** from a fresh clone to the first answer, then seconds. Ingest rewrites the
+`generated` timestamp in `data/rag/ingest_manifest.json` and `ingest_report.json` (the counts stay 32 files / 2,904 chunks); do not commit that change.
+
+## One command per thing (Makefile; uses `.venv` when it exists)
+
+| Command | What it does | Key / cost |
+|---|---|---|
+| `make agent` | Asks the default question as `security`. Change it: `make agent Q="Are we affected by CVE-2022-0847?" TEAM=data` (TEAM = `security` `data` `dev` `devops`) | key, about 2-4 cents |
+| `make agent MCP=1 TEAM=data Q="..."` | Same, with the findings tools served by the MCP server | key |
+| `make agent-chat AGENT_USER=anna TEAM=data` | Conversation with memory and `/up` `/down` feedback | key |
+| `make mcp-server TEAM=data` | The MCP findings server on its own (stdio), for any MCP client | none |
+| `make test` | 361 offline tests (scripted fake model) | none |
+| `make agent-evals-lint` | Validates the 35 agent tasks | none |
+| `make agent-evals TAG=mytry REPEAT=3` | The whole task suite, repeated | key, about $0.9 per run of all tasks |
+| `make agent-report` | Regenerates `REPORT_PART3.md` from `evals/agent/results/` | none |
+
+Variables: **`TEAM`** is whose data the agent may see (the access scope; default **`security`**, which sees all 79 findings; `data` 28, `dev` 6, `devops` 7, only their own team's).
+**`AGENT_USER`** is only the name under which long-term memory (preferences, `/down` rules) is kept, in `data/agent_memory/<username>.json` (default **`vlad`**): two people can use the same `TEAM` with different memories,
+and memory never changes what `TEAM` may see. `Q` is the question, `MCP=1` serves the findings tools from the MCP server.
+
+`python3 main.py --agent ...` does the same as `make agent` without make (`--as` = `TEAM`, `--user` = `AGENT_USER`).
 
 Everything below that says *free* needs no key and no network:
 
 ```bash
-python -m pytest -q                        # free: ~290 tests, scripted fake model
+python -m pytest -q                        # free: 361 tests, scripted fake model
 python3 main.py --agent-evals --lint       # free: validates the 25 agent tasks
 ```
 
@@ -26,7 +50,7 @@ python3 main.py --agent "Which high severity findings are open?"                
 python3 main.py --agent "Are we affected by CVE-2022-0847?" --as data            # as the Data team
 python3 main.py --agent "Are we affected by CVE-2022-0847?" --as data --mcp      # findings tools served by MCP
 FAULTS=find_by_cve:http503 python3 main.py --agent "..." --mcp                  # simulate a failing tool
-make agent Q="Which high severity findings are open?" AS=devops
+make agent Q="Which high severity findings are open?" TEAM=devops
 ```
 
 `--as security|data|dev|devops` is the persona that is asking. It is a **host setting**: the model cannot change it.
@@ -36,7 +60,7 @@ With `--mcp` the agent starts the MCP server itself (one process per session) an
 |---|---|
 | `--as` | Who is asking. `security` sees all 79 findings, `data` 28, `dev` 6, `devops` 7. |
 | `--mcp` | `list_findings`, `get_finding`, `find_by_cve` come from the MCP server instead of in-process. |
-| `--chat` | Interactive conversation (see below). `--user NAME` picks whose memory is used (default `default`). |
+| `--chat` | Interactive conversation (see below). `--user NAME` picks whose memory is used (default `vlad`). |
 | `--no-memory` / `--no-critic` | Run without long-term memory / without the citation critic (for before/after runs). |
 | `--read-only` | No side effects at all (no ticket drafts). |
 | `--json` | Print the full trace instead of the readable summary. |

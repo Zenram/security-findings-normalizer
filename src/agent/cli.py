@@ -7,7 +7,7 @@
 
 `--as` is the persona that is asking (security sees everything; data/dev/devops see
 only their own team's findings). It is a HOST setting: the model cannot change it.
-`--user` is whose long-term memory is used (preferences and feedback rules). Memory never
+`--user` is whose long-term memory is used (preferences and feedback rules); default `vlad`. Memory never
 decides access: that is `--as`.
 
 Chat commands:  /up  /down <comment>  /new  /memory  /forget  /help  /quit
@@ -60,6 +60,7 @@ def show(trace: dict) -> None:
           f"{trace['tokens_in'] + trace['tokens_out']} tokens | {usd} | {trace['seconds']}s | as={trace['caller']}")
 
 
+DEFAULT_USER = "vlad"                               # same default as `make` (AGENT_USER)
 CHAT_LOG_DIR = REPO_ROOT / "outbox" / "chats"      # gitignored; one JSONL file per user, one line per turn
 CHAT_HELP = ("/up                 the last answer was good (stores nothing)\n"
              "/down <comment>     the last answer was bad: your comment becomes a style rule for the next answers\n"
@@ -131,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Ask the security-findings agent a question (Part 3)")
     ap.add_argument("question", nargs="*")
     ap.add_argument("--chat", action="store_true", help="interactive conversation with memory and /up /down feedback")
-    ap.add_argument("--user", default="default", help="whose long-term memory to use (not an access scope)")
+    ap.add_argument("--user", default=DEFAULT_USER, help=f"whose long-term memory to use (not an access scope); default {DEFAULT_USER}")
     ap.add_argument("--no-memory", action="store_true", help="no long-term memory in this session")
     ap.add_argument("--no-critic", action="store_true", help="turn the citation critic off")
     ap.add_argument("--as", dest="caller", default="security", choices=list(CALLERS),

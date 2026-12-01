@@ -88,3 +88,4 @@ outbox/
 data/agent_memory/
 output/
 docs/AGENT_LOG.md
+docs/MAINTAINER_COMMENTS.md
