@@ -1,0 +1,134 @@
+# Quickstart — Part 3 (Agent + MCP findings server)
+
+How to run the agent, and how to use the MCP findings server **on its own** from any MCP client.
+*(Work in progress: Steps 1–2 are covered. Memory, feedback and the final report arrive with Step 3.)*
+Module map: `AGENTS.md`. Why MCP and what the server enforces: the "Part 3" section of `README.md`.
+
+## Setup
+
+```bash
+python3.13 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env                 # prices etc.; the agent reads GEMINI_API_KEY from your shell
+export GEMINI_API_KEY=...            # only needed for live agent runs, never for the MCP server
+```
+
+Everything below that says *free* needs no key and no network:
+
+```bash
+python -m pytest -q                        # free: ~290 tests, scripted fake model
+python3 main.py --agent-evals --lint       # free: validates the 25 agent tasks
+```
+
+## Run the agent (needs `GEMINI_API_KEY`, a question costs about 1–3 US cents)
+
+```bash
+python3 main.py --agent "Which high severity findings are open?"                 # as security (sees everything)
+python3 main.py --agent "Are we affected by CVE-2022-0847?" --as data            # as the Data team
+python3 main.py --agent "Are we affected by CVE-2022-0847?" --as data --mcp      # findings tools served by MCP
+FAULTS=find_by_cve:http503 python3 main.py --agent "..." --mcp                  # simulate a failing tool
+make agent Q="Which high severity findings are open?" AS=devops
+```
+
+`--as security|data|dev|devops` is the persona that is asking. It is a **host setting**: the model cannot change it.
+With `--mcp` the agent starts the MCP server itself (one process per session) and each tool call in the trace shows `via: mcp`.
+
+| Flag | Effect |
+|---|---|
+| `--as` | Who is asking. `security` sees all 79 findings, `data` 28, `dev` 6, `devops` 7. |
+| `--mcp` | `list_findings`, `get_finding`, `find_by_cve` come from the MCP server instead of in-process. |
+| `--read-only` | No side effects at all (no ticket drafts). |
+| `--json` | Print the full trace instead of the readable summary. |
+| `--max-steps N` | Override the step limit (default 8). |
+| `--system v2` / `--tools v3` | Prompt and tool-descriptor versions (`prompts/agent/`). |
+
+## Run the task suite (paid)
+
+```bash
+python3 main.py --agent-evals --list                                      # free: read the tasks
+python3 main.py --agent-evals --tag mytry --only f01,a01,a02              # paid, a few tasks
+python3 main.py --agent-evals --mcp --tag mytry-mcp --only a01,a02,m01    # same tasks over MCP
+```
+
+Results go to `evals/agent/results/<tag>/` (`summary.json` + one trace per task). `first_run/` is protected and is
+never overwritten. Measured cost so far: the 7 tasks above over MCP cost about **$0.18**; a full 25-task run is about **$0.46**.
+
+---
+
+## Use the MCP server on its own (any MCP client, no agent, no model key)
+
+The server is a standard MCP server over **stdio**. It contains no LLM, so it works with whatever model your client
+uses. The client starts it as a subprocess; nothing listens on a network port.
+
+### 1. Check that it starts
+
+```bash
+CALLER_TEAM=data python -m src.mcp_server.findings_server
+# stderr shows:  [findings-gateway] starting: caller=data findings=79 snapshot=de82c361f2b6
+# it then waits for a client on stdin; stop it with Ctrl+C
+```
+
+### 2. Put it in your client's MCP config
+
+Most clients read the same `mcpServers` JSON. A ready example is **`mcp.example.json`** (four entries, one per persona).
+Copy the entries you need into your client's MCP config file and replace `/ABSOLUTE/PATH/TO/security-findings-normalizer`
+with the real path of this repository (two places per entry). One entry looks like this:
+
+```json
+{
+  "mcpServers": {
+    "findings-data": {
+      "command": "/ABSOLUTE/PATH/TO/security-findings-normalizer/.venv/bin/python",
+      "args": ["-m", "src.mcp_server.findings_server"],
+      "env": {
+        "CALLER_TEAM": "data",
+        "PYTHONPATH": "/ABSOLUTE/PATH/TO/security-findings-normalizer"
+      }
+    }
+  }
+}
+```
+
+Notes on the fields:
+
+- `command` is the **venv's** Python, so the pinned `mcp` package is found. It must be an absolute path.
+- `PYTHONPATH` points at the repository root, so `-m src.mcp_server.findings_server` works wherever the client starts
+  the process (some clients ignore a working-directory setting). We checked this by starting the server from another
+  directory with a Python MCP client; we have **not** tested every desktop client, so if yours fails to start the server,
+  run the command from step 1 by hand and read the error on stderr.
+- `CALLER_TEAM` is **who is logged in**: `security` (sees everything) or `data`, `dev`, `devops` (own team only).
+  It is read once at startup. A missing or unknown value makes the server refuse to start; it never falls back to `security`.
+- No API key is needed or passed.
+- Add one entry per persona if you want to compare views. If your client shows the same tool names from several
+  servers confusingly, enable one persona at a time.
+
+### 3. What a client sees
+
+Three read-only tools:
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `list_findings` | optional `severity`, `status`, `finding_type`, `limit` (1–20) | findings visible to the caller, plus `hidden_by_policy` (how many matching ones the caller may not see) |
+| `get_finding` | `finding_id` (`<doc_id>:<index>`) | full details, or `ACCESS DENIED` if the finding belongs to another team |
+| `find_by_cve` | `cve_id` (`CVE-YYYY-NNNN`) | visible findings with that CVE, plus `hidden_by_policy` |
+
+Try these to see the access rules in your client (as `data`; the finding belongs to DevOps):
+
+- `find_by_cve` with `CVE-2022-0847` returns no findings and `hidden_by_policy: 1`.
+- `get_finding` with `linpeas__linpeas_alpine_3.20_sanitized:2` returns an error starting with `ACCESS DENIED`.
+- The same two calls from a `devops` entry return the finding.
+
+### 4. Limits to know about
+
+- A foreign client sees only the short tool descriptions defined in the server. The longer, versioned descriptions that
+  steer our own agent live in `prompts/agent/tools-v3.json` and are applied only by our host.
+- Only the three findings tools are in the server. Corpus search and ticket drafts belong to our agent, not to MCP.
+- Inputs are validated by the server (ids and CVE ids by pattern, severity and status as enums, `limit` 1–20); there is
+  no path, SQL or shell argument. The snapshot is committed in this public repo, so this shows enforcement at the data
+  owner, not confidentiality.
+
+## Cost (paid model)
+
+Only live agent runs call the API (`gemini-3.5-flash`); the MCP server, tests and `--lint` are free. All dollar figures
+use the Part 2 prices still in `.env`, which have **not** been rechecked yet. Cost per 1,000 requests will be generated
+from `evals/agent/results/` for `REPORT_PART3.md`, not typed here.

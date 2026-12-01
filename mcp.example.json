@@ -1,0 +1,36 @@
+{
+  "mcpServers": {
+    "findings-security": {
+      "command": "/ABSOLUTE/PATH/TO/security-findings-normalizer/.venv/bin/python",
+      "args": ["-m", "src.mcp_server.findings_server"],
+      "env": {
+        "CALLER_TEAM": "security",
+        "PYTHONPATH": "/ABSOLUTE/PATH/TO/security-findings-normalizer"
+      }
+    },
+    "findings-data": {
+      "command": "/ABSOLUTE/PATH/TO/security-findings-normalizer/.venv/bin/python",
+      "args": ["-m", "src.mcp_server.findings_server"],
+      "env": {
+        "CALLER_TEAM": "data",
+        "PYTHONPATH": "/ABSOLUTE/PATH/TO/security-findings-normalizer"
+      }
+    },
+    "findings-dev": {
+      "command": "/ABSOLUTE/PATH/TO/security-findings-normalizer/.venv/bin/python",
+      "args": ["-m", "src.mcp_server.findings_server"],
+      "env": {
+        "CALLER_TEAM": "dev",
+        "PYTHONPATH": "/ABSOLUTE/PATH/TO/security-findings-normalizer"
+      }
+    },
+    "findings-devops": {
+      "command": "/ABSOLUTE/PATH/TO/security-findings-normalizer/.venv/bin/python",
+      "args": ["-m", "src.mcp_server.findings_server"],
+      "env": {
+        "CALLER_TEAM": "devops",
+        "PYTHONPATH": "/ABSOLUTE/PATH/TO/security-findings-normalizer"
+      }
+    }
+  }
+}
