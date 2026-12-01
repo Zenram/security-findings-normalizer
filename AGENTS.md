@@ -41,6 +41,13 @@ page; add a line every time a coding agent gets something wrong (and log it in
 - Run `python3 main.py --agent-evals --lint` after touching `evals/agent/*.json`; a task whose
   `must` text already appears in its question is trivially true and is rejected by the lint.
 
+- Token accounting: Gemini's `completion_tokens` EXCLUDES hidden reasoning tokens but they are billed and spent from
+  `max_tokens`. Use `total - prompt` (done in `ChatModel`); never trust a cost number produced before that fix. Always
+  save and read `finish_reason` (`length` = the answer was cut off).
+- Tool results must stay small: lists are capped and the executor refuses results over `max_result_chars`.
+- After renaming or moving a file, grep for its old name (tests, docs, workflows) before committing.
+- `docs/AGENT_LOG.md` is gitignored (maintainer decision, PR #8): keep writing it, it is local only.
+
 ## Forbidden
 - Committing `.env`, `data/raw/`, `data/real/`, `.githooks/`, `outbox/`, memory stores.
 - Committing or pushing without the maintainer's explicit approval (propose the message first).
