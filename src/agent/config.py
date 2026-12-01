@@ -35,6 +35,8 @@ class Limits:
     max_repeats: int = 1            # same tool + same args executed more than this -> stop
     max_retries: int = 2            # extra attempts for RETRY-SAFE tools on transient errors
     backoff_base: float = 0.5       # seconds; attempt n waits backoff_base * 2**n
+    max_result_chars: int = 20_000  # a tool result longer than this is NOT shown to the model (~5k tokens)
+    max_empty_replies: int = 1      # an empty model reply is retried this many times, then model_error
 
     @classmethod
     def from_env(cls) -> "Limits":
@@ -49,6 +51,8 @@ class Limits:
             max_repeats=_env("AGENT_MAX_REPEATS", d.max_repeats, int),
             max_retries=_env("AGENT_MAX_RETRIES", d.max_retries, int),
             backoff_base=_env("AGENT_BACKOFF_BASE", d.backoff_base, float),
+            max_result_chars=_env("AGENT_MAX_RESULT_CHARS", d.max_result_chars, int),
+            max_empty_replies=_env("AGENT_MAX_EMPTY_REPLIES", d.max_empty_replies, int),
         )
 
     def as_dict(self) -> dict:

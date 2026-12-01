@@ -179,3 +179,19 @@ def test_precheck_failure_returns_before_the_guard_is_asked():
     t = Tool("t", In, Out, lambda a: {"value": 1}, retry_safe=False, side_effect=True, precheck=denied)
     r, _ = run({"t": t}, guard=lambda tool_, a: asked.append(1))
     assert r["status"] == "denied" and asked == []
+
+
+def test_oversized_result_is_refused_not_shown_and_not_retried():
+    # first run, m02: one 93k character result cost $0.117 and overshot every budget before a check could fire
+    big = lambda a: {"value": 1, "pad": "x" * 50}
+    class Wide(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        value: int
+        pad: str
+    calls = []
+    t = {"t": Tool("t", In, Wide, lambda a: calls.append(1) or {"value": 1, "pad": "x" * 500}, retry_safe=True)}
+    r, sleeps = run(t, limits=Limits(max_result_chars=200, backoff_base=0))
+    assert r["status"] == "result_too_large" and "NOT shown" in r["result"] and "Narrow the request" in r["result"]
+    assert "xxxx" not in r["result"] and calls == [1] and sleeps == []           # nothing leaked, nothing retried
+    ok, _ = run(t, limits=Limits(max_result_chars=2000, backoff_base=0))
+    assert ok["status"] == "ok"

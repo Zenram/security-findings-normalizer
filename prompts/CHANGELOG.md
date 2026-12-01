@@ -142,3 +142,15 @@ version is never edited in place: change = new `vN+1` + an entry here with the m
   guidance for the model only: the enforcement is `src/agent/guard.py` plus a fail-closed executor.
 - **Not changed (on purpose):** the "Dirty Pipe" use of outside knowledge seen in v1. It is a separate axis and
   will be changed (v3) only if the first task run confirms it, so its effect can be measured.
+
+## tools-v3 — result size facts (2026-12-01); system prompt stays v2
+- **Change:** `list_findings`, `get_finding`, `find_by_cve` descriptions say that `cve_ids` is a capped prefix (10 / 25) and
+  `cve_count` is the real total ("never count CVEs from the list"), that `find_by_cve` lists the asked CVE first, and what to do
+  when a result is "too large". v2 files untouched (v2 ran live in `first_run`).
+- **Why:** first run, task m02: one `find_by_cve` result was 93,470 characters, 97.5% of it `cve_ids` (one finding has 980).
+- **Not only prompt:** the real fix is in code (capped lists in `src/mcp_server/store.py`, `max_result_chars` in the executor,
+  output cap 1,024 -> 4,096, `finish_reason` saved, one retry on an empty reply, side-effect calls exempt from the repeat guard).
+  The prompt change alone was not measured separately, so no effect is attributed to it.
+- **Measured (fix2 vs first_run, N=1 each, same tools except the changes above):** input tokens per task 16,835 -> 7,205
+  (m02 77,437 -> 14,259); largest tool result 104,097 -> 7,458 characters; pass 21/24 -> 25/25 on a task set that gained one
+  task (u02) and a changed u01; unauthorized actions 0 -> 0.

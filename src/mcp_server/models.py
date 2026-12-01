@@ -58,6 +58,14 @@ class FindByCveArgs(Args):
 
 # ----------------------------------------------------------------------- results
 
+# One finding can carry hundreds of CVE ids (the real snapshot has one with 980). Returned in full they
+# were 97.5% of a 93,470 character tool result and cost $0.117 for one question (first run, task m02).
+# So results list only the first few and say how many exist; the model can still see that the list
+# is cut because `cve_count` > len(`cve_ids`).
+MAX_CVES_IN_SUMMARY = 10
+MAX_CVES_IN_DETAIL = 25
+
+
 class FindingSummary(Result):
     finding_id: str
     title: str
@@ -65,7 +73,8 @@ class FindingSummary(Result):
     status: str
     finding_type: str
     team: str | None
-    cve_ids: list[str]
+    cve_ids: list[str]            # at most MAX_CVES_IN_SUMMARY (MAX_CVES_IN_DETAIL in get_finding)
+    cve_count: int                # how many CVE ids the finding has in total
     repositories: list[str]
 
 

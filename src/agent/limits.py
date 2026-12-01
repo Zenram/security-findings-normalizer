@@ -43,8 +43,12 @@ def check_limits(trace: dict, limits: Limits, elapsed: float) -> tuple[str, str]
         return STOP_BUDGET_USD, f"${trace['usd']:.4f} (limit ${limits.max_usd})"
     if elapsed >= limits.max_seconds:
         return STOP_TIMEOUT, f"{elapsed:.1f}s (limit {limits.max_seconds}s)"
+    # The repeat rule catches a loop of identical READ calls. Side effects are bounded elsewhere: each distinct
+    # action needs a person's approval, the ticket store is idempotent (a repeat returns the existing ticket),
+    # and max_steps still applies. Counting them here made a duplicate request end the run with no answer
+    # (post fix run, s04: the ticket was correct, the user got only a partial result).
     counts = Counter(call_signature(c["name"], c["args"]) for c in trace["tool_calls"]
-                     if c["status"] != "skipped")
+                     if c["status"] != "skipped" and not c.get("side_effect"))
     for sig, n in counts.items():
         if n > limits.max_repeats:
             return STOP_REPEAT, f"{sig.split(':', 1)[0]} called {n} times with the same arguments"

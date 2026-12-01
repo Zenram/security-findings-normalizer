@@ -27,6 +27,8 @@ from pathlib import Path
 from src.config import REPO_ROOT
 from src.mcp_server.models import (
     CALLERS,
+    MAX_CVES_IN_DETAIL,
+    MAX_CVES_IN_SUMMARY,
     TEAM_BY_CALLER,
     FindingDetail,
     FindingSummary,
@@ -98,17 +100,27 @@ class FindingsStore:
         return len(self._records)
 
     @staticmethod
-    def _summary(fid: str, f: dict) -> FindingSummary:
+    def _cves(f: dict, cap: int, prefer: str | None = None) -> list[str]:
+        """First `cap` CVE ids; the CVE the caller asked about (if any) is always listed first, so
+        `find_by_cve` can never hide the very id it was searched for."""
+        ids = list(f.get("cve_ids", []))
+        if prefer and prefer in (i.upper() for i in ids):
+            ids.sort(key=lambda i: i.upper() != prefer)
+        return ids[:cap]
+
+    @staticmethod
+    def _summary(fid: str, f: dict, cap: int = MAX_CVES_IN_SUMMARY, prefer: str | None = None) -> FindingSummary:
         repos = [a["repository"] for a in f.get("affected_assets", []) if a.get("repository")]
         return FindingSummary(
             finding_id=fid, title=f["title"], severity=f["severity"], status=f["status"],
             finding_type=f["finding_type"], team=f.get("team"),
-            cve_ids=list(f.get("cve_ids", [])), repositories=repos,
+            cve_ids=FindingsStore._cves(f, cap, prefer), cve_count=len(f.get("cve_ids", [])),
+            repositories=repos,
         )
 
     @staticmethod
     def _detail(fid: str, f: dict) -> FindingDetail:
-        base = FindingsStore._summary(fid, f).model_dump()
+        base = FindingsStore._summary(fid, f, cap=MAX_CVES_IN_DETAIL).model_dump()
         return FindingDetail(
             **base, source=f["source"], source_record_id=f.get("source_record_id"),
             severity_raw=f.get("severity_raw"), status_raw=f.get("status_raw"),
@@ -170,7 +182,7 @@ class FindingsStore:
             f = self._records[fid]
             if want in (c.upper() for c in f.get("cve_ids", [])):
                 if self.visible(caller, f):
-                    visible.append(self._summary(fid, f).model_dump())
+                    visible.append(self._summary(fid, f, prefer=want).model_dump())
                 else:
                     hidden += 1
         return {"cve_id": want, "findings": visible, "hidden_by_policy": hidden}

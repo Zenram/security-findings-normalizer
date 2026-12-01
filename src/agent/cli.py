@@ -56,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="who is asking: security sees all findings, data/dev/devops only their own team's")
     ap.add_argument("--model", default=None, choices=["gemini", "ollama"], help="default: AGENT_MODEL or gemini")
     ap.add_argument("--system", default="v2", help="system prompt version (prompts/agent/system-vN.md)")
-    ap.add_argument("--tools", default="v2", help="tool descriptor version (prompts/agent/tools-vN.json)")
+    ap.add_argument("--tools", default="v3", help="tool descriptor version (prompts/agent/tools-vN.json)")
     ap.add_argument("--max-steps", type=int, default=None)
     ap.add_argument("--read-only", action="store_true", help="no side effects at all in this session")
     ap.add_argument("--json", action="store_true", help="print the full trace as JSON instead")

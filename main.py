@@ -75,10 +75,10 @@ PART 3 — Agent
   --agent "QUESTION"     Ask the tool-calling agent (corpus search + findings tools,
                          hard step/token/$/time limits, full trace)
       [--as security|data|dev|devops]   who is asking (team-scoped access)
-      [--model gemini|ollama] [--system v2] [--tools v2] [--max-steps N] [--read-only] [--json]
+      [--model gemini|ollama] [--system v2] [--tools v3] [--max-steps N] [--read-only] [--json]
   --agent-evals          Run the agent task suite with deterministic checks
       [--lint] [--list]  Validate / print the task file (free, no model calls)
-      [--tag NAME] [--repeat N] [--only ids|kinds] [--system v2] [--tools v2] [--tasks FILE]
+      [--tag NAME] [--repeat N] [--only ids|kinds] [--system v2] [--tools v3] [--tasks FILE]
 
 COMMON
   -h, --help             Show this overview and exit

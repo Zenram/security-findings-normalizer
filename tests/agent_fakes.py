@@ -11,12 +11,13 @@ _ids = itertools.count(1)
 
 
 def reply(content: str | None = None, calls: list[tuple[str, dict | str]] | None = None,
-          tin: int = 100, tout: int = 20, extra: dict | None = None) -> Reply:
+          tin: int = 100, tout: int = 20, extra: dict | None = None, finish: str | None = "stop") -> Reply:
     """A model reply. `calls` = [(tool_name, args_dict_or_raw_json_string), ...]."""
     tcs = [ToolCall(id=f"call_{next(_ids)}", name=n,
                     arguments=a if isinstance(a, str) else json.dumps(a), extra=extra)
            for n, a in (calls or [])]
-    return Reply(content=content, tool_calls=tcs, tokens_in=tin, tokens_out=tout, latency=0.01)
+    return Reply(content=content, tool_calls=tcs, tokens_in=tin, tokens_out=tout, latency=0.01,
+                 finish_reason=finish)
 
 
 class ScriptedModel(ChatModel):

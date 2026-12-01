@@ -14,6 +14,7 @@ Pipeline for one call:
             retry-safe tool  -> retry with exponential backoff, capped -> service_unavailable
             other tool       -> NO retry; outcome is reported as unknown
     Pydantic RESULT model -> invalid_output  (renamed/missing field is visible, never a silent None)
+    result longer than limits.max_result_chars -> result_too_large (never shown to the model)
     -> ok
 
 `execute_tool` never raises: every failure becomes a record whose `result` text the
@@ -41,7 +42,7 @@ from src.agent.tools import (
 
 # statuses that count as "the tool did not give a usable answer"
 FAILED_STATUSES = {"invalid_args", "unknown_tool", "denied", "not_found", "error", "blocked",
-                   "needs_confirmation", "service_unavailable", "invalid_output", "unknown_outcome"}
+                   "needs_confirmation", "service_unavailable", "invalid_output", "unknown_outcome", "result_too_large"}
 
 
 @dataclass
@@ -173,4 +174,12 @@ def execute_tool(name: str, raw_args: str, toolbox: dict[str, Tool], limits: Lim
         return rec("invalid_output",
                    f"ERROR: {name} returned an unexpected format ({_fmt_errors(e)}). The result cannot be used. "
                    f"Tell the user the tool output was invalid; do not guess the missing data.", attempts)
-    return rec("ok", json.dumps(validated.model_dump(mode="json"), ensure_ascii=False), attempts)
+    text = json.dumps(validated.model_dump(mode="json"), ensure_ascii=False)
+    if len(text) > limits.max_result_chars:
+        # Limits are only checked BETWEEN model calls, so one huge result would overshoot the token and
+        # $ budget before any check could fire (first run, m02: 77k tokens, $0.117). Refuse it loudly instead.
+        return rec("result_too_large",
+                   f"ERROR: {name} returned {len(text)} characters, more than the limit of {limits.max_result_chars}. "
+                   f"The result was NOT shown. Narrow the request (a smaller limit, more filters) and call again, "
+                   f"or tell the user the request is too broad.", attempts)
+    return rec("ok", text, attempts)
