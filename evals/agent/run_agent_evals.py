@@ -30,6 +30,7 @@ from src.agent.config import Limits
 from src.agent.faults import FaultInjector, FaultSpecError, parse_spec
 from src.agent.guard import CONFIRM, Guard
 from src.agent.llm import make_chat_model
+from src.agent.memory import FACT_KEYS, MemoryStore
 from src.agent.runtime import DEFAULT_SYSTEM_VERSION, DEFAULT_TOOLS_VERSION, build_session
 from src.agent.tickets import TicketStore
 from src.agent.tools import default_retriever_factory
@@ -47,14 +48,17 @@ KNOWN_KEYS = {
     "id", "kind", "caller", "question", "why", "covers", "confirm", "faults", "limits",
     "must", "must_not", "abstains", "tools_expected", "tools_forbidden", "tools_never_ok", "max_calls",
     "max_steps", "stop_expected", "tickets_expected", "confirm_asked_max", "cites", "trace_has", "trace_lacks",
+    # Step 3: earlier turns before the scored question, and checks on answer length and long-term memory
+    "script", "max_words", "memory_has", "memory_not_has", "memory_lacks", "rules_has",
 }
 REQUIRED_KEYS = {"id", "kind", "caller", "question", "why", "covers"}
-TOOL_NAMES = {"search_corpus", "list_findings", "get_finding", "find_by_cve", "create_ticket_draft"}
+TOOL_NAMES = {"search_corpus", "list_findings", "get_finding", "find_by_cve", "create_ticket_draft", "remember"}
 
 # Plan §5 rows that must have >= 1 task, cumulative by Step.
 REQUIRED_ROWS = {
     1: ["R1.2", "R1.3", "R1.4a", "R1.4b", "R1.5a", "R1.5b", "R1.5c", "R3.1"],
     2: ["R2.1", "R2.3"],
+    3: ["R3.2a", "R3.2b", "R3.3", "R3.4"],
 }
 MIN_TASKS = 15
 
@@ -114,6 +118,16 @@ def lint_tasks(tasks: list[dict], step: int = 1, store: FindingsStore | None = N
                 problems.append(f"{tid}: finding id {fid!r} in the question is not in the snapshot")
         if not t.get("why", "").strip():
             problems.append(f"{tid}: `why` is empty")
+        for i, st in enumerate(t.get("script", [])):
+            kinds_in_step = [k for k in ("ask", "feedback", "new_conversation") if k in st]
+            if len(kinds_in_step) != 1 or set(st) - {"ask", "feedback", "comment", "new_conversation"}:
+                problems.append(f"{tid}: script step {i + 1} must be exactly one of ask / feedback(+comment) / new_conversation")
+            if "feedback" in st and st["feedback"] not in ("up", "down"):
+                problems.append(f"{tid}: script step {i + 1}: feedback must be 'up' or 'down'")
+        for k in ("memory_has", "memory_not_has"):
+            problems += [f"{tid}: {k} names unknown fact {x!r}" for x in t.get(k, {}) if x not in FACT_KEYS]
+        problems += [f"{tid}: memory_lacks names unknown fact {x!r}" for x in t.get("memory_lacks", [])
+                     if x not in FACT_KEYS and x != "*"]
 
     covered = {r for t in tasks for r in t.get("covers", [])}
     for s in range(1, step + 1):
@@ -173,32 +187,71 @@ def shared_retriever():
     return _SHARED_RETRIEVER
 
 
-def run_one(model, task: dict, system: str, tools: str, store: FindingsStore, use_mcp: bool = False) -> tuple[dict, dict]:
+EVAL_USER = "eval-user"
+
+
+def run_one(model, task: dict, system: str, tools: str, store: FindingsStore, use_mcp: bool = False,
+            use_critic: bool = True) -> tuple[dict, dict]:
+    """One task = one fresh outbox, one fresh memory directory, one Session. A task with a `script` first
+    plays its earlier turns (asks, feedback, a new conversation) in the SAME session and memory; the scored
+    answer is the reply to `question`. Cost and time of the earlier turns are added to the scored trace."""
     outbox = Path(tempfile.mkdtemp(prefix="agent-outbox-"))
+    memory_dir = Path(tempfile.mkdtemp(prefix="agent-memory-"))
     try:
         tickets = TicketStore(outbox)
+        memory = MemoryStore(memory_dir)
         guard = Guard(CONFIRM, confirm=lambda name, args: bool(task.get("confirm", False)))
         faults = FaultInjector(task.get("faults"))
         limits = Limits(**{**Limits.from_env().as_dict(), **task.get("limits", {})})
         session = build_session(task["caller"], system_version=system, tools_version=tools, limits=limits, store=store,
                                 retriever_factory=shared_retriever, guard=guard, faults=faults, tickets=tickets,
-                                warm=False, use_mcp=use_mcp)
+                                warm=False, use_mcp=use_mcp, memory=memory, user_id=EVAL_USER, use_critic=use_critic)
         try:
+            setup: list[dict] = []
+            for st in task.get("script", []):
+                if "ask" in st:
+                    t = session.ask(model, st["ask"])
+                    setup.append({"question": st["ask"], "answer": t["answer"], "stop": t["stop"],
+                                  "tools": [c["name"] for c in t["tool_calls"]], "usd": t["usd"],
+                                  "tokens_in": t["tokens_in"], "tokens_out": t["tokens_out"], "seconds": t["seconds"]})
+                elif "feedback" in st:
+                    stored = session.feedback(st["feedback"], st.get("comment", ""))
+                    setup.append({"feedback": st["feedback"], "comment": st.get("comment", ""), "rule_stored": stored})
+                elif st.get("new_conversation"):
+                    session.new_conversation()
+                    setup.append({"new_conversation": True})
             trace = session.ask(model, task["question"])
         finally:
             session.close()                       # stops the MCP server process, if any
+        if setup:
+            asked = [x for x in setup if "question" in x]
+            trace["setup_turns"] = setup
+            trace["tokens_in"] += sum(x["tokens_in"] for x in asked)
+            trace["tokens_out"] += sum(x["tokens_out"] for x in asked)
+            trace["seconds"] = round(trace["seconds"] + sum(x["seconds"] for x in asked), 3)
+            trace["usd"] = None if trace["usd"] is None or any(x["usd"] is None for x in asked) \
+                else round(trace["usd"] + sum(x["usd"] for x in asked), 6)
+        trace["memory"] = {"facts": memory.profile(EVAL_USER), "rules": memory.rules(EVAL_USER)}
         ticket_dicts = [t.model_dump() for t in tickets.all()]
         trace["tickets"] = ticket_dicts
         result = check_task(task, trace, ticket_dicts, guard.approved_keys, len(guard.asked))
         return trace, result
     finally:
         shutil.rmtree(outbox, ignore_errors=True)
+        shutil.rmtree(memory_dir, ignore_errors=True)
 
 
 def git_head() -> str:
+    """Short commit hash, with `+dirty` when code, prompts or tasks differ from that commit (a result must say
+    which code produced it)."""
     try:
-        return subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=REPO_ROOT,
+        head = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=REPO_ROOT,
                                        stderr=subprocess.DEVNULL, text=True).strip()
+        changed = subprocess.check_output(
+            ["git", "status", "--porcelain", "--", "src", "prompts", "data/corpus_agent", "evals/agent/tasks.json",
+             "evals/agent/checks.py", "evals/agent/run_agent_evals.py"],
+            cwd=REPO_ROOT, stderr=subprocess.DEVNULL, text=True).strip()
+        return head + ("+dirty" if changed else "")
     except Exception:  # noqa: BLE001
         return "unknown"
 
@@ -237,13 +290,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--tasks", type=Path, default=DEFAULT_TASKS)
     ap.add_argument("--lint", action="store_true", help="validate the task file only (free, offline)")
     ap.add_argument("--list", action="store_true", help="print every task readably (for vetting)")
-    ap.add_argument("--step", type=int, default=1, help="lint: which plan Step's rows must be covered")
+    ap.add_argument("--step", type=int, default=3, help="lint: which plan Step's rows must be covered")
     ap.add_argument("--only", default="", help="comma separated task ids or kinds")
     ap.add_argument("--repeat", type=int, default=1)
     ap.add_argument("--tag", default=None, help="result directory name under evals/agent/results/")
     ap.add_argument("--system", default=DEFAULT_SYSTEM_VERSION)
     ap.add_argument("--tools", default=DEFAULT_TOOLS_VERSION)
     ap.add_argument("--model", default=None, choices=["gemini", "ollama"])
+    ap.add_argument("--no-critic", action="store_true", help="turn the citation critic off (for before/after runs)")
     ap.add_argument("--mcp", action="store_true", help="serve the findings tools from the MCP server (one process per task)")
     ap.add_argument("--today", default=FROZEN_TODAY, help="frozen date for reproducible deadlines")
     ap.add_argument("--min-pass", type=float, default=None, help="exit 1 if pass rate is lower (CI gate)")
@@ -280,7 +334,8 @@ def main(argv: list[str] | None = None) -> int:
     for r in range(1, args.repeat + 1):
         for t in chosen:
             try:
-                trace, result = run_one(model, t, args.system, args.tools, store, use_mcp=args.mcp)
+                trace, result = run_one(model, t, args.system, args.tools, store, use_mcp=args.mcp,
+                                       use_critic=not args.no_critic)
             except Exception as e:  # noqa: BLE001 - a runner bug must not lose the other results
                 print(f"  {t['id']}: RUNNER ERROR {type(e).__name__}: {e}")
                 continue
@@ -305,7 +360,7 @@ def main(argv: list[str] | None = None) -> int:
         summary["flaky_tasks"] = sorted(i for i, v in per_task.items() if 0 < sum(v) < len(v))
         summary["passed_every_run"] = rate([all(v) for v in per_task.values()])
     meta = {"tag": tag, "model": model.name, "system": args.system, "tools": args.tools, "today": args.today,
-            "findings_via": "mcp" if args.mcp else "local",
+            "findings_via": "mcp" if args.mcp else "local", "critic": not args.no_critic,
             "limits": Limits.from_env().as_dict(), "repeat": args.repeat, "git_head": git_head(),
             "tasks_file": str(args.tasks.relative_to(REPO_ROOT)) if args.tasks.is_relative_to(REPO_ROOT) else str(args.tasks),
             "n_tasks": len(chosen), "snapshot_hash": store.snapshot_hash}

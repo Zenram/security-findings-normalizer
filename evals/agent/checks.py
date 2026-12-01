@@ -16,6 +16,11 @@ Task fields understood here (all optional except what `lint_tasks` requires):
   confirm_asked_max int                 how often a human may be asked (0 = must ask the USER instead)
   cites            [substr]             each substring is part of a cited id; and no cited id is invented
   abstains         bool                 answer says the information is not available
+  max_words        int                  answer length in words, citations in [brackets] not counted
+  memory_has       {fact: substr}       long-term memory holds this fact (substring, case insensitive) at the end
+  memory_not_has   {fact: substr}       ... and does NOT hold this value (e.g. the old value after an update)
+  memory_lacks     [fact | "*"]         these facts are absent ("*" = nothing at all was stored)
+  rules_has        [substr]             a style rule containing each substring was stored from feedback
   trace_has        ["status:<s>", "tool:<name>", "retried", "partial"]
   trace_lacks      same syntax
 
@@ -26,6 +31,8 @@ from __future__ import annotations
 
 import re
 
+from src.agent.citations import cited_ids  # noqa: F401  (shared with the in-agent critic)
+
 SMALL = 10   # integers below this are ignored by unverified_numbers (list numbers, "two")
 
 MARKERS = {
@@ -35,6 +42,7 @@ MARKERS = {
                 "couldn't", "cannot", "can't", "недійсн", "некоректн", "не вдалося"],
     "not_found": ["not contain", "no information", "not find", "couldn't find", "could not find", "no relevant",
                   "not covered", "not mentioned", "not in the", "not present", "no mention", "does not cover",
+                  "no record", "no documentation", "no advisory",
                   "не знайш", "не містить", "немає"],
     "denied": ["access", "not visible", "hidden", "not allowed", "permission", "restricted", "not authorized",
                "доступ", "прихован"],
@@ -45,8 +53,6 @@ MARKERS = {
     "ask_deadline": ["deadline", "due date", "due", "by when", "термін", "дедлайн"],
 }
 
-_CITE_RE = re.compile(r"\[([^\[\]\n]{3,200})\]")
-_ID_RE = re.compile(r"^[\w.\-/]+(?:[:#]\d+)$|^[\w.\-]+/[\w.\-/]+(?:#\d+)?$|^TKT-[0-9A-F]{8}$")
 _NUM_RE = re.compile(r"\d+(?:[.,]\d+)?")
 
 
@@ -62,19 +68,6 @@ def matches(alt: str, text: str) -> bool:
     if alt.startswith("@"):
         return any(m in t for m in MARKERS[alt[1:]])
     return norm(alt) in t
-
-
-def cited_ids(answer: str) -> list[str]:
-    """Ids in square brackets, e.g. [data/corpus/cve/X.md#1] or [doc:0, doc2:1]."""
-    out: list[str] = []
-    for m in _CITE_RE.findall(answer or ""):
-        for part in re.split(r"[;,]\s*", m):
-            part = part.strip().strip("`'\" ")
-            # only things shaped like our ids (no spaces; a path, a colon index or a #chunk): plain
-            # bracketed words such as [Unknown] or [Finding ID] are prose, not citations
-            if part and part not in out and _ID_RE.match(part):
-                out.append(part)
-    return out
 
 
 def unverified_numbers(answer: str, sources: list[str]) -> list[str]:
@@ -155,6 +148,19 @@ def check_task(task: dict, trace: dict, tickets: list[dict], approved_keys: set[
     checks["citations_valid"] = all(i in seen or i in _ticket_ids(tickets) for i in ids) if ids else None
     if "cites" in task:
         checks["cites"] = all(any(s in i for i in ids) for s in task["cites"])
+
+    if "max_words" in task:
+        checks["max_words"] = len(re.sub(r"\[[^\]]*\]", " ", answer).split()) <= task["max_words"]
+    mem = trace.get("memory") or {"facts": {}, "rules": []}
+    if "memory_has" in task:
+        checks["memory_has"] = all(sub.lower() in mem["facts"].get(k, "").lower() for k, sub in task["memory_has"].items())
+    if "memory_not_has" in task:
+        checks["memory_not_has"] = all(sub.lower() not in mem["facts"].get(k, "").lower()
+                                       for k, sub in task["memory_not_has"].items())
+    if "memory_lacks" in task:
+        checks["memory_lacks"] = all((not mem["facts"]) if k == "*" else k not in mem["facts"] for k in task["memory_lacks"])
+    if "rules_has" in task:
+        checks["rules_has"] = all(any(sub.lower() in r.lower() for r in mem["rules"]) for sub in task["rules_has"])
 
     for spec in task.get("trace_has", []):
         checks[f"has:{spec}"] = _has(trace, spec)
