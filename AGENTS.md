@@ -8,7 +8,8 @@ page; add a line every time a coding agent gets something wrong (and log it in
 ## Commands (run from the repo root, Python 3.13 `.venv`)
 - Install: `python3.13 -m venv .venv && .venv/bin/pip install -r requirements.txt`
 - Tests (offline, no keys, no network): `.venv/bin/python -m pytest -q`
-- Agent, one question: `python3 main.py --agent "..." [--as security|data|dev|devops]`
+- Agent, one question: `make agent Q="..." TEAM=data [MCP=1]` or `python3 main.py --agent "..." [--as security|data|dev|devops]`; chat: `make agent-chat`; MCP server alone: `make mcp-server`
+  (never name a make variable `AS`: it is the assembler)
 - Agent task suite: `python3 main.py --agent-evals` (needs `GEMINI_API_KEY`, costs money)
 - Part 2 / Part 1 commands: see `README.md` (`--ingest`, `--ask`, `--evals`, default grid)
 

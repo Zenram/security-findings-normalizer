@@ -24,8 +24,8 @@ Reports with the measured results, error analysis, and conclusions:
 ## Setup (shared)
 
 ```bash
-# Python 3.13 required for Part 2 (fastembed's onnxruntime has no 3.14/3.15 wheel).
-# Part 1 alone runs on 3.10+. Use 3.13 so both parts work.
+# Python 3.10+ is supported by every pinned dependency; use 3.13 (what CI and all measured runs use):
+# fastembed's onnxruntime has no wheel for 3.14/3.15 yet, so Part 2 and 3 need <= 3.13.
 python3.13 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env            # set GEMINI_API_KEY (keys live in .env only)
@@ -33,7 +33,8 @@ make test                       # offline test suite — no key or network neede
 ```
 
 `.env` holds secrets and is gitignored; only `.env.example` is committed. The
-code reads `GEMINI_API_KEY` from the environment or `.env` — never from source.
+code loads `.env` itself (python-dotenv) and reads `GEMINI_API_KEY` from there (an exported shell variable
+also works) — never from source.
 For the local model: `ollama pull qwen3:8b && ollama serve &`.
 
 Every command is discoverable via `python3 main.py --help`.
@@ -96,10 +97,21 @@ map), `evals/README.md` (eval harness).
 
 An agent that decides for itself when to search the corpus, when to look up the organisation's own findings, when to ask the
 user and when to stop, remembers preferences between sessions and changes its answers after feedback. **Run it:**
-`python3 main.py --agent "Are we affected by CVE-2022-0847?" --as data` (one question) or `python3 main.py --agent --chat --as data --user vlad`
-(a conversation with memory). Setup, flags, the paid task suite and how to use the MCP server from another tool:
+`make agent` or `python3 main.py --agent "Are we affected by CVE-2022-0847?" --as data` (one question), `make agent-chat` or
+`python3 main.py --agent --chat --as data --user vlad` (a conversation with memory). `make` variables: `TEAM` = whose data the agent may see (default `security` = all findings; `data`, `dev`, `devops` = own team only), `AGENT_USER` = whose memory is used (default `vlad`), `Q` = the question, `MCP=1` = findings over the MCP server. Setup, flags, the paid task suite and how to use the MCP server from another tool:
 **[QUICKSTART_PART3.md](QUICKSTART_PART3.md)**. Measured results (generated from the saved runs): **[REPORT_PART3.md](REPORT_PART3.md)**.
 How the coding agent was used and checked: `REFLECTION.md`, `AGENTS.md`.
+
+### Technical requirements of the assignment, and where each is met
+
+| Requirement | Status | Where |
+|---|---|---|
+| Python 3.10+ | All pinned dependencies need >= 3.10 (`mcp`, `fastembed`, `qdrant-client`, `openai`, `pydantic`); every tracked `.py` file parses with the 3.10 grammar and no 3.11+ library API is used (checked statically). **Not executed on 3.10**: CI and all measured runs use 3.13. | `requirements.txt`, `.github/workflows/agent-evals.yml` |
+| One command to run | `make agent` (default question, persona `security`) or `python3 main.py --agent "..."`; `make agent-chat` for a conversation. | `Makefile`, QUICKSTART_PART3.md |
+| Any model with tool calling; **cost per 1,000 requests** | Gemini `gemini-3.5-flash` through its OpenAI-compatible endpoint (tool calls, parallel calls). **$25.44 per 1,000 requests** ($1.50 in / $9.00 out per 1M tokens, hidden reasoning tokens included; one request = one task of the 35-task suite, final N=3 run `step3_final`; generated in REPORT_PART3.md section 2). A local Ollama profile exists in the code (`--model ollama`, same `/v1` API) but was **not run** for Part 3. | `src/agent/llm.py`, REPORT_PART3.md |
+| MCP server runs locally | `make mcp-server TEAM=data` (or `CALLER_TEAM=data python -m src.mcp_server.findings_server`), or started by the agent with `--mcp`; client config for any MCP client in `mcp.example.json`. | section "MCP findings server" below, QUICKSTART_PART3.md |
+| Keys only in `.env`; only `.env.example` committed | `.env` is gitignored, `.env.example` is the only env file tracked, no key appears in any tracked file. The MCP server process does not receive the key. | `.gitignore`, `.env.example` |
+| One link to a public GitHub repository | The repository is public. | https://github.com/Zenram/security-findings-normalizer |
 
 ### Tools (each does one thing; the descriptions the model reads live in `prompts/agent/tools-vN.json`, versioned, not in code)
 
