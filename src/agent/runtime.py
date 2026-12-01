@@ -18,7 +18,7 @@ from src.agent.tools import Tool, ToolContext, build_toolbox, default_retriever_
 from src.mcp_server.store import FindingsStore, check_caller
 
 DEFAULT_SYSTEM_VERSION = "v2"
-DEFAULT_TOOLS_VERSION = "v2"
+DEFAULT_TOOLS_VERSION = "v3"
 
 
 @dataclass

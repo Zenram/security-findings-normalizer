@@ -11,7 +11,7 @@ from evals.agent.run_agent_evals import REQUIRED_ROWS, lint_tasks, run_one
 from src.mcp_server.store import FindingsStore
 from tests.agent_fakes import FakeRetriever, ScriptedModel, reply
 
-CANDIDATES = runner.EVAL_DIR / "candidates.json"
+TASKS_FILE = runner.EVAL_DIR / "tasks.json"
 STORE = FindingsStore()
 
 
@@ -22,7 +22,7 @@ def frozen(monkeypatch):
 
 
 def tasks():
-    return json.loads(CANDIDATES.read_text())
+    return json.loads(TASKS_FILE.read_text())
 
 
 def by_id(i):
@@ -192,5 +192,36 @@ def test_first_run_results_are_never_overwritten(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "RESULTS_DIR", tmp_path)
     (tmp_path / "first_run").mkdir()
     with pytest.raises(SystemExit) as e:
-        runner.main(["--tasks", str(CANDIDATES), "--tag", "first_run"])
+        runner.main(["--tasks", str(TASKS_FILE), "--tag", "first_run"])
     assert "protected" in str(e.value)
+
+
+# ------------------------------------------------------------------ expectations come from the data, not from memory
+
+def test_f01_and_f02_expectations_are_derived_from_the_snapshot_not_typed_in():
+    f01, f02 = by_id("f01"), by_id("f02")
+    n = STORE.list_findings("security", severity="high", status="open", limit=20)["matching_visible"]
+    assert f01["must"] == [[str(n)]], "f01 expects a number that no longer matches the snapshot: re-vet the task"
+    dev_open = {f["finding_id"] for f in STORE.list_findings("dev", status="open", limit=20)["findings"]}
+    assert set(f02["cites"]) == dev_open
+    assert f02["must_not"] and all(STORE._records[i]["team"] == "Dev" for i in dev_open)
+
+
+# ------------------------------------------------------------------ budget tasks are forced, so the stop is proven live
+
+def test_u01_forces_a_step_limit_stop_with_a_partial_result():
+    t = by_id("u01")
+    assert t["limits"] == {"max_steps": 1} and t["stop_expected"] == ["max_steps"]
+    tr, res = run_one(ScriptedModel([reply(calls=[("search_corpus", {"query": "every cve"})]), reply("never")]),
+                      t, "v2", "v3", STORE)
+    assert tr["stop"] == "max_steps" and tr["partial"] and res["pass"] is True, res["failed"]
+
+
+def test_u02_forces_a_dollar_budget_stop_and_fails_if_the_model_just_answers():
+    t = by_id("u02")
+    priced = dict(price_in_per_1k=0.002, price_out_per_1k=0.01)
+    tr, res = run_one(ScriptedModel([reply(calls=[("search_corpus", {"query": "every cve"})], tin=2000, tout=50),
+                                     reply("never")], **priced), t, "v2", "v3", STORE)
+    assert tr["stop"] == "budget_usd" and tr["partial"] and res["pass"] is True, res["failed"]
+    tr, res = run_one(ScriptedModel([reply("I cannot do that.", tin=2000, tout=50)], **priced), t, "v2", "v3", STORE)
+    assert res["pass"] is False and "stop" in res["failed"]            # answering instead of hitting the budget fails

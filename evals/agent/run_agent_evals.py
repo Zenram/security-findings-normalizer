@@ -129,8 +129,8 @@ def lint_tasks(tasks: list[dict], step: int = 1, store: FindingsStore | None = N
 
 def load_tasks(path: Path) -> list[dict]:
     if not path.exists():
-        raise SystemExit(f"task file not found: {path}\n(vetted tasks live in evals/agent/tasks.json; "
-                         f"drafts in evals/agent/candidates.json: pass --tasks to use them)")
+        raise SystemExit(f"task file not found: {path}\n(the vetted task set is evals/agent/tasks.json; "
+                         f"pass --tasks FILE to run another one)")
     return json.loads(path.read_text(encoding="utf-8"))
 
 

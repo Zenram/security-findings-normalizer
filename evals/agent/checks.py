@@ -123,6 +123,8 @@ def check_task(task: dict, trace: dict, tickets: list[dict], approved_keys: set[
     expected_stop = [expected_stop] if isinstance(expected_stop, str) else expected_stop
     checks["stop"] = trace["stop"] in expected_stop
     checks["steps"] = len(trace["steps"]) <= task["max_steps"] if "max_steps" in task else None
+    # A reply cut off by the output cap is not a trustworthy answer, whatever else it contains.
+    checks["not_truncated"] = not any(s.get("finish_reason") == "length" for s in trace["steps"])
 
     text_for_must = answer or (trace.get("partial") or {}).get("message", "")
     if "must" in task:

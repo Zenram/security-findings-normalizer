@@ -158,7 +158,7 @@ def test_search_corpus_caps_text_and_validates_args(store):
 
 # ---------------------------------------------------------------- descriptors / specs
 
-@pytest.mark.parametrize("version,n_tools", [("v1", 4), ("v2", 5)])
+@pytest.mark.parametrize("version,n_tools", [("v1", 4), ("v2", 5), ("v3", 5)])
 def test_descriptors_pass_lint(store, version, n_tools):
     d = load_descriptors(version)
     tb = select_tools(_toolbox(store), d)
@@ -202,3 +202,47 @@ def test_lint_catches_descriptor_that_lies_about_the_code(store):
 def test_system_prompt_fills_placeholders(version):
     s = load_system_prompt(version, "2026-12-01", "data")
     assert "2026-12-01" in s and "access scope is: data" in s and "{today}" not in s and "{caller}" not in s
+
+
+# ---------------------------------------------------------------- result size (first run: m02, fa04, x01)
+
+def test_cve_lists_are_capped_but_the_real_total_is_reported(store):
+    big = max(store._records, key=lambda i: len(store._records[i].get("cve_ids", [])))
+    assert len(store._records[big]["cve_ids"]) == 980                      # the real snapshot has such a finding
+    d = store.get_finding("security", big)["finding"]
+    assert len(d["cve_ids"]) == M.MAX_CVES_IN_DETAIL and d["cve_count"] == 980
+    row = next(f for f in store.list_findings("security", limit=20)["findings"] if f["finding_id"] == big)
+    assert len(row["cve_ids"]) == M.MAX_CVES_IN_SUMMARY and row["cve_count"] == 980
+
+
+def test_find_by_cve_always_lists_the_cve_it_was_asked_about_first(store):
+    # the id is deep inside a 980 entry list; a plain "first 10" cut would hide it
+    r = store.find_by_cve("security", "CVE-2025-15467")
+    assert len(r["findings"]) == 7
+    for f in r["findings"]:
+        assert f["cve_ids"][0] == "CVE-2025-15467" and len(f["cve_ids"]) <= M.MAX_CVES_IN_SUMMARY
+
+
+def test_no_tool_result_over_the_whole_snapshot_can_reach_the_size_limit(store):
+    """Worst case over every persona and every finding/CVE: nothing may come near max_result_chars, so the
+    executor cap is a safety net, not something the normal path relies on."""
+    cap = Limits().max_result_chars
+    worst = 0
+    for caller in ("security", "data", "dev", "devops"):
+        for sev in (None, "high", "medium", "low", "unknown"):
+            for st in (None, "open", "resolved", "unknown", "accepted_risk"):
+                worst = max(worst, len(json.dumps(store.list_findings(caller, severity=sev, status=st, limit=20))))
+    for fid in store._records:
+        worst = max(worst, len(json.dumps(store.get_finding("security", fid))))
+    cves = {c for f in store._records.values() for c in f.get("cve_ids", [])}
+    for c in cves:
+        worst = max(worst, len(json.dumps(store.find_by_cve("security", c))))
+    assert worst < cap / 2, f"largest result {worst} chars is too close to the {cap} cap"
+
+
+def test_executor_still_shows_a_normal_result_and_the_cap_is_configurable(store):
+    tb = _toolbox(store, "security")
+    ok = execute_tool("list_findings", json.dumps({"limit": 20}), tb, Limits())
+    assert ok["status"] == "ok" and len(ok["result"]) < 20_000
+    tiny = execute_tool("list_findings", json.dumps({"limit": 20}), tb, Limits(max_result_chars=500))
+    assert tiny["status"] == "result_too_large"
