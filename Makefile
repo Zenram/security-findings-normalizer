@@ -75,9 +75,9 @@ agent-evals-lint:
 agent-evals:
 	$(PYTHON) main.py --agent-evals --tag $(or $(TAG),run) --repeat $(or $(REPEAT),1)
 
-# Free: regenerate REPORT_PART3.md from evals/agent/results/ (FINAL=<results folder>, default step3_final).
+# Free: regenerate REPORT_PART3.md from evals/agent/results/ (FINAL=<results folder>, default final_code).
 agent-report:
-	$(PYTHON) scripts/make_report_part3.py --final $(or $(FINAL),step3_final)
+	$(PYTHON) scripts/make_report_part3.py --final $(or $(FINAL),final_code)
 
 test:
 	$(PYTHON) -m pytest -q

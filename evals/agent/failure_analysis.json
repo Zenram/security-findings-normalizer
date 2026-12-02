@@ -28,8 +28,8 @@
     {
       "task": "m01",
       "run": "step3_final",
-      "why": "The only failing run left in the final N=3 run (1 of 105). The answer is correct and cites the advisory chunk in square brackets, but it names the finding in backticks (`linpeas__...:2`) instead of the bracket form that rule 2 asks for, so the task's `cites` check (the finding id must be cited) failed. The citation critic let it through on purpose: since the fa04 fix it accepts an answer that names a source id in any form, because the stricter version asked for a rewrite in 7 of 105 runs of `step3_n3`, almost all of them harmless clarifying questions or error explanations. The trade-off is a rare bracket-format miss.",
-      "fix": "Not fixed. A tighter critic would have to tell 'a clarifying question that mentions an id' from 'a factual answer that mentions an id', which this deterministic check cannot do; one flaky run in 105 is reported instead of hidden."
+      "why": "The only failing run left in the previous N=3 run `step3_final` (1 of 105). The answer is correct and cites the advisory chunk in square brackets, but it names the finding in backticks (`linpeas__...:2`) instead of the bracket form that rule 2 asks for, so the task's `cites` check (the finding id must be cited) failed. The citation critic let it through on purpose: since the fa04 fix it accepts an answer that names a source id in any form, because the stricter version asked for a rewrite in 7 of 105 runs of `step3_n3`, almost all of them harmless clarifying questions or error explanations. The trade-off is a rare bracket-format miss.",
+      "fix": "Not fixed. A tighter critic would have to tell 'a clarifying question that mentions an id' from 'a factual answer that mentions an id', which this deterministic check cannot do; one flaky run in 105 is reported instead of hidden. The later run `final_code` (same task, final code) passed 3 of 3, but nothing was changed for this task, so that is not evidence of a fix: it is still a rare flake."
     }
   ],
   "fault_changes": {

@@ -101,7 +101,7 @@ Results go to `evals/agent/results/<tag>/` (`summary.json` + one trace per task 
 never overwritten. The suite has 35 tasks, including scripted multi-turn tasks for memory and feedback (`script` in `tasks.json`).
 
 ```bash
-python3 main.py --agent-evals --repeat 3 --tag step3_final        # the final N=3 run (paid, see REPORT_PART3.md for the measured cost)
+python3 main.py --agent-evals --repeat 3 --tag final_code         # the final N=3 run (paid, see REPORT_PART3.md for the measured cost)
 python3 main.py --agent-evals --no-critic --system v2 --tools v3 --tag base --only c01,c02,i01,i02,k01,k02   # the old prompt, for a before/after
 python3 scripts/feedback_demo.py                                  # paid: the before/after of /down on the real model
 python3 scripts/make_report_part3.py                              # free: regenerates REPORT_PART3.md from evals/agent/results/

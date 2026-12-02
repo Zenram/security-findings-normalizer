@@ -1,7 +1,7 @@
 """Generate REPORT_PART3.md from the saved results in evals/agent/results/ (HW3 step 3: "the report").
 
     python3 scripts/make_report_part3.py                      # writes REPORT_PART3.md
-    python3 scripts/make_report_part3.py --final step3_final  # which run is the final N>=3 run
+    python3 scripts/make_report_part3.py --final final_code  # which run is the final N>=3 run
 
 Every NUMBER, quoted answer and pass/fail in the report is read from the result files (summary.json and the
 per-task traces), never typed. The only hand-written parts are the CAUSES and FIXES of failures, which live in
@@ -209,7 +209,7 @@ def failures_section(final_tag: str, tasks: dict[str, dict]) -> list[str]:
             f"{[(c['name'], c['status']) for c in t['tool_calls']]}. Answer: \"{snippet(t['answer'])}\"",
             f"- **Why (developer's analysis):** {f['why']}",
             f"- **What changed:** {f['fix']}",
-            f"- **{'In the final run' if f['run'] == final_tag else 'After the change'}:** `{final_tag}` passed "
+            f"- **{'In the final run' if f['run'] == final_tag else ('Later run (nothing was changed for this task)' if f['fix'].startswith('Not fixed') else 'After the change')}:** `{final_tag}` passed "
             f"{sum(x['pass'] for x in after)} of {len(after)} runs of this task.", ""]
     return lines
 
@@ -272,7 +272,7 @@ def step3_section(final_tag: str, tasks: dict[str, dict]) -> list[str]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--final", default="step3_final")
+    ap.add_argument("--final", default="final_code")
     args = ap.parse_args()
     tasks = {t["id"]: t for t in json.loads(TASKS.read_text(encoding="utf-8"))}
     fm = load(args.final)["meta"]
