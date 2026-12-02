@@ -89,7 +89,7 @@ The five issues below are the points where the agent's first version was wrong a
 - **References:**
   - Test `test_approval_covers_the_content_the_person_saw_not_only_the_ticket_identity` in [`tests/test_agent_guard.py`](tests/test_agent_guard.py)
   - [`src/agent/guard.py`](src/agent/guard.py)
-  - Commit: [PLACEHOLDER: add the commit hash after the commit is made]
+  - Commit: `2e72f70`
 
 ---
 
