@@ -87,5 +87,7 @@ logs/
 outbox/
 data/agent_memory/
 output/
-docs/AGENT_LOG.md
-docs/MAINTAINER_COMMENTS.md
+# Local-only working material (logs, review notes, evidence pack): never published.
+docs/
+# Local git hooks (commit-identity guard); the CI workflow enforces the same rule.
+.githooks/
