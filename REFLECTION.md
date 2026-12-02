@@ -52,10 +52,10 @@ The five issues below are the points where the agent's first version was wrong a
   - **Result:** this is the one clear measured effect of the `system-v3` prompt.
 - **Problem B: a regression introduced by the agent.** The first critic required citations on clarifying questions. As a result, `fa04` used an extra step and exceeded its budget in one run, and the critic produced false positives on `s03`, `b01` and `fa03`.
   - **Fix:** the critic now accepts an answer that names a source id in any form.
-  - **Trade-off:** one flaky run in 105 (`m01`, id written in backticks), which is disclosed in `REPORT_PART3.md` rather than hidden.
+  - **Trade-off:** one flaky run in 105 in the run `step3_final` (`m01`, id written in backticks), disclosed in `REPORT_PART3.md` rather than hidden. The critic was not changed afterwards; the later re-run on the final code (`final_code`) passed 105/105, which shows the flake is rare, not that it is fixed.
 - **References:**
   - [`src/agent/critic.py`](src/agent/critic.py), [`evals/agent/checks.py`](evals/agent/checks.py) (commits `b74a920`, `6fe9f55`)
-  - Results: [`step3_base/`](evals/agent/results/step3_base), [`step3_final/`](evals/agent/results/step3_final) (commit `85e990a`)
+  - Results: [`step3_base/`](evals/agent/results/step3_base), [`step3_final/`](evals/agent/results/step3_final) (commit `85e990a`), [`final_code/`](evals/agent/results/final_code)
   - [`REPORT_PART3.md`](REPORT_PART3.md) sections 4, 5.3 and 5.5
 
 ## Issue 4. "One Command" and the Variable Names Failed on a Fresh Machine
