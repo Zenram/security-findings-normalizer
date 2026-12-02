@@ -53,6 +53,8 @@ page; add a line every time a coding agent gets something wrong (and log it in
 - A check that a model can satisfy with a version number or a word from its own knowledge is not a check: after a green run, look at the
   answers, not only at PASS (the 25/25 of `fix2` hid an outside-knowledge pass in `m02`).
 - Tool results must stay small: lists are capped and the executor refuses results over `max_result_chars`.
+- Do not change what a set read by an eval checker means (`Guard.approved_keys` = approved ticket identities): the metric's oracle must not move with the
+  code under test. Approvals are decided on `approved_content` (identity + every shown field), not on the idempotency key alone.
 - After renaming or moving a file, grep for its old name (tests, docs, workflows) before committing.
 - `docs/AGENT_LOG.md` is gitignored (maintainer decision, PR #8): keep writing it, it is local only.
 
