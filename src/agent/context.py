@@ -4,7 +4,7 @@ Order of one request:  system prompt (+ memory block)  ->  recent history  ->  t
 The history holds ONLY questions and final answers. Tool results live inside one turn and are not
 carried over, so a long conversation does not drag old 5,000-character tool outputs along.
 
-Two limits, both applied (the second is the simple cap the maintainer's coffee_bot uses):
+Two limits, both applied (the second is a simple cap reused from the author's earlier chatbot project, coffee_bot):
   * a token budget: whole user/assistant PAIRS, newest first, until the budget is used
   * at most MAX_HISTORY_MESSAGES messages
 What is dropped is reported (`dropped`) and the model is told that older turns were left out.

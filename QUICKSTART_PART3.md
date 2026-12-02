@@ -21,11 +21,11 @@ downloads the embedding model once: measured **about 1.5 minutes** from a fresh 
 
 | Command | What it does | Key / cost |
 |---|---|---|
-| `make agent` | Asks the default question as `security`. Change it: `make agent Q="Are we affected by CVE-2022-0847?" TEAM=data` (TEAM = `security` `data` `dev` `devops`) | key, about 2-4 cents |
+| `make agent` | Asks the default question as `security`. Change it: `make agent Q="Are we affected by CVE-2022-0847?" TEAM=data` (TEAM = `security` `data` `dev` `devops`) | key, about 2-3 cents |
 | `make agent MCP=1 TEAM=data Q="..."` | Same, with the findings tools served by the MCP server | key |
 | `make agent-chat AGENT_USER=anna TEAM=data` | Conversation with memory and `/up` `/down` feedback | key |
 | `make mcp-server TEAM=data` | The MCP findings server on its own (stdio), for any MCP client | none |
-| `make test` | 361 offline tests (scripted fake model) | none |
+| `make test` | 362 offline tests (scripted fake model) | none |
 | `make agent-evals-lint` | Validates the 35 agent tasks | none |
 | `make agent-evals TAG=mytry REPEAT=3` | The whole task suite, repeated | key, about $0.9 per run of all tasks |
 | `make agent-report` | Regenerates `REPORT_PART3.md` from `evals/agent/results/` | none |
@@ -39,11 +39,11 @@ and memory never changes what `TEAM` may see. `Q` is the question, `MCP=1` serve
 Everything below that says *free* needs no key and no network:
 
 ```bash
-python -m pytest -q                        # free: 361 tests, scripted fake model
-python3 main.py --agent-evals --lint       # free: validates the 25 agent tasks
+python -m pytest -q                        # free: 362 tests, scripted fake model
+python3 main.py --agent-evals --lint       # free: validates the 35 agent tasks
 ```
 
-## Run the agent (needs `GEMINI_API_KEY`, a question costs about 1–3 US cents)
+## Run the agent (needs `GEMINI_API_KEY`, a question costs about 2–3 US cents)
 
 ```bash
 python3 main.py --agent "Which high severity findings are open?"                 # as security (sees everything)
