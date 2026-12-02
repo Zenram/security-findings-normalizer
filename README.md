@@ -1,6 +1,6 @@
 # Security Findings Normalizer
 
-An applied-AI capstone over a real security corpus. Two parts are complete:
+An applied-AI capstone over a real security corpus. Three parts are complete:
 
 - **Part 1 — Extraction.** Turns "dirty" security texts (team reports, CNAPP/ASPM
   alert exports, scanner output) into valid structured JSON against one canonical
@@ -8,6 +8,9 @@ An applied-AI capstone over a real security corpus. Two parts are complete:
 - **Part 2 — RAG.** Answers questions over the corpus with **cited sources** and
   an honest **"I don't know"**, with retrieval + answer quality measured and
   gated in CI.
+- **Part 3 — Agent.** A tool-calling agent over the Part 2 corpus and the organisation's findings (own MCP server),
+  with execution limits, human approval for side effects, memory and feedback; measured in `REPORT_PART3.md`
+  (see "Part 3 — Agent" below).
 
 > "Part" = one of the 4 capstone parts (Extraction → RAG → Agent → Service).
 > Parts 1–3 are built; Part 4 is future work.
@@ -19,7 +22,7 @@ An applied-AI capstone over a real security corpus. Two parts are complete:
 - **Part 3 (Agent + MCP server, including how to use the MCP server from any MCP client):** see **[QUICKSTART_PART3.md](QUICKSTART_PART3.md)**
 
 Reports with the measured results, error analysis, and conclusions:
-**[REPORT_PART1.md](REPORT_PART1.md)** · **[REPORT_PART2.md](REPORT_PART2.md)**
+**[REPORT_PART1.md](REPORT_PART1.md)** · **[REPORT_PART2.md](REPORT_PART2.md)** · **[REPORT_PART3.md](REPORT_PART3.md)**
 
 ## Setup (shared)
 
@@ -96,11 +99,21 @@ map), `evals/README.md` (eval harness).
 ## Part 3 — Agent
 
 An agent that decides for itself when to search the corpus, when to look up the organisation's own findings, when to ask the
-user and when to stop, remembers preferences between sessions and changes its answers after feedback. **Run it:**
-`make agent` or `python3 main.py --agent "Are we affected by CVE-2022-0847?" --as data` (one question), `make agent-chat` or
-`python3 main.py --agent --chat --as data --user vlad` (a conversation with memory). `make` variables: `TEAM` = whose data the agent may see (default `security` = all findings; `data`, `dev`, `devops` = own team only), `AGENT_USER` = whose memory is used (default `vlad`), `Q` = the question, `MCP=1` = findings over the MCP server. Setup, flags, the paid task suite and how to use the MCP server from another tool:
-**[QUICKSTART_PART3.md](QUICKSTART_PART3.md)**. Measured results (generated from the saved runs): **[REPORT_PART3.md](REPORT_PART3.md)**.
-How the coding agent was used and checked: `REFLECTION.md`, `AGENTS.md`.
+user and when to stop, remembers preferences between sessions and changes its answers after feedback.
+
+**Run it:**
+
+| Mode | `make` | Direct |
+|---|---|---|
+| One question | `make agent Q="..."` | `python3 main.py --agent "Are we affected by CVE-2022-0847?" --as data` |
+| Conversation with memory | `make agent-chat` | `python3 main.py --agent --chat --as data --user vlad` |
+
+`make` variables: `Q` (the question), `TEAM` (whose data the agent may see; default `security` = all findings, or `data`, `dev`, `devops` = own team only),
+`AGENT_USER` (whose memory is used; default `vlad`), `MCP=1` (read findings over the MCP server).
+
+More: setup, flags, the paid task suite and using the MCP server from another tool: **[QUICKSTART_PART3.md](QUICKSTART_PART3.md)**.
+Measured results (generated from the saved runs): **[REPORT_PART3.md](REPORT_PART3.md)**.
+How the coding agent was used and checked: **[REFLECTION.md](REFLECTION.md)**; the rules it works under: **[AGENTS.md](AGENTS.md)**.
 
 ### Technical requirements of the assignment, and where each is met
 
@@ -108,7 +121,7 @@ How the coding agent was used and checked: `REFLECTION.md`, `AGENTS.md`.
 |---|---|---|
 | Python 3.10+ | All pinned dependencies need >= 3.10 (`mcp`, `fastembed`, `qdrant-client`, `openai`, `pydantic`); every tracked `.py` file parses with the 3.10 grammar and no 3.11+ library API is used (checked statically). **Not executed on 3.10**: CI and all measured runs use 3.13. | `requirements.txt`, `.github/workflows/agent-evals.yml` |
 | One command to run | `make agent` (default question, persona `security`) or `python3 main.py --agent "..."`; `make agent-chat` for a conversation. | `Makefile`, QUICKSTART_PART3.md |
-| Any model with tool calling; **cost per 1,000 requests** | Gemini `gemini-3.5-flash` through its OpenAI-compatible endpoint (tool calls, parallel calls). **$25.77 per 1,000 requests** ($1.50 in / $9.00 out per 1M tokens, price confirmed on the official Gemini pricing page by the maintainer, hidden reasoning tokens included; one request = one task of the 35-task suite, final N=3 run `final_code`; generated in REPORT_PART3.md section 2). A local Ollama profile exists in the code (`--model ollama`, same `/v1` API) but was **not run** for Part 3. | `src/agent/llm.py`, REPORT_PART3.md |
+| Any model with tool calling; **cost per 1,000 requests** | Gemini `gemini-3.5-flash` through its OpenAI-compatible endpoint (tool calls, parallel calls). **$25.77 per 1,000 requests** ($1.50 in / $9.00 out per 1M tokens, price confirmed on the official Gemini pricing page, hidden reasoning tokens included; one request = one task of the 35-task suite, final N=3 run `final_code`; generated in REPORT_PART3.md section 2). A local Ollama profile exists in the code (`--model ollama`, same `/v1` API) but was **not run** for Part 3. | `src/agent/llm.py`, REPORT_PART3.md |
 | MCP server runs locally | `make mcp-server TEAM=data` (or `CALLER_TEAM=data python -m src.mcp_server.findings_server`), or started by the agent with `--mcp`; client config for any MCP client in `mcp.example.json`. | section "MCP findings server" below, QUICKSTART_PART3.md |
 | Keys only in `.env`; only `.env.example` committed | `.env` is gitignored, `.env.example` is the only env file tracked, no key appears in any tracked file. The MCP server process does not receive the key. | `.gitignore`, `.env.example` |
 | One link to a public GitHub repository | The repository is public. | https://github.com/Zenram/security-findings-normalizer |
@@ -150,8 +163,7 @@ results used with no source named, gets one automatic correction request.
 ### Memory
 
 **Short-term** (`src/agent/context.py`): the conversation history holds only questions and final answers (tool results are not carried over).
-It is limited by a token budget (whole question/answer pairs, newest first) **and** by a cap of 20 messages (the cap idea comes from the
-maintainer's `coffee_bot`); what was left out is reported to the model. `/new` starts a new conversation.
+It is limited by a token budget (whole question/answer pairs, newest first) **and** by a cap of 20 messages (the cap is a simple rule reused from the author's earlier chatbot project, `coffee_bot`); what was left out is reported to the model. `/new` starts a new conversation.
 
 **Long-term** (`src/agent/memory.py`, one JSON file per user in `data/agent_memory/`, gitignored):
 
@@ -218,7 +230,7 @@ can write), and the tool list and schemas come from a standard protocol (`tools/
 The corpus search stays local on purpose: it is public data, and moving it behind MCP would only make a second process
 load the embedding model. Ticket creation stays local too: the human confirmation must be in our own code path.
 
-**Explicit denial vs hiding existence.** A common MCP pattern (and lesson 12's default) is to answer "not found" for both a
+**Explicit denial vs hiding existence.** A common MCP pattern is to answer "not found" for both a
 missing and a forbidden record, so the answer does not confirm that the record exists. We chose the opposite on purpose:
 the task asks for an agent that can explain *why* it cannot answer, which needs a visible denial. The cost is that a
 caller learns that a given finding id exists.
@@ -234,7 +246,7 @@ injection (`FAULTS=find_by_cve:http503`) apply unchanged, and each call is recor
 
 ## Repository layout
 
-```
+```text
 schema/        Canonical Pydantic schema (frozen Part 1 contract)
 prompts/       Versioned prompts + CHANGELOG
                  extract_v1..v3  (Part 1)   rag_answer_v1  (Part 2)
@@ -256,7 +268,13 @@ evals/         Part 2 test set, scorers, baseline, results — see evals/README.
   agent/         Part 3: tasks.json (35 tasks), checks, runner, results/ (every run with traces), failure_analysis.json
 results/        Part 1 run outputs (committed)
 tests/         Offline test suite
-.github/workflows/evals.yml   Part 2 CI eval gate (Python 3.13)
+scripts/       fetch_corpus.py, feedback_demo.py, make_report_part3.py, check_commit_identity.py
+.github/workflows/
+  evals.yml            Part 2 CI eval gate (Python 3.13)
+  agent-evals.yml      Part 3 free CI job
+  commit-identity.yml  commit-identity check on every PR
+Makefile       One-command entry points (make test, evals-ci, agent, agent-chat, mcp-server, agent-report, ...)
+AGENTS.md / REFLECTION.md   rules for coding agents / how the coding agent was used and checked
 REPORT_PART1.md / REPORT_PART2.md   measured results per part
 QUICKSTART_PART1.md / _PART2.md / _PART3.md   how to run each part
 REPORT_PART3.md   generated agent report (scripts/make_report_part3.py)
@@ -277,5 +295,5 @@ mcp.example.json   MCP client config for the findings server (copy, set the path
 
 ## Scope
 
-Built: Part 1 (Extraction), Part 2 (RAG). Out of scope for now: Part 3 (agent),
-Part 4 (production service), plus UI, deploy, and fine-tuning.
+Built: Part 1 (Extraction), Part 2 (RAG), Part 3 (Agent + MCP server). Out of scope for now: Part 4
+(production service), plus UI, deploy, and fine-tuning.
