@@ -126,6 +126,24 @@ def test_guard_modes_and_memory():
     assert g(t, args).status == "needs_confirmation" and g.pending["tool"] == "create_ticket_draft"
 
 
+def test_approval_covers_the_content_the_person_saw_not_only_the_ticket_identity():
+    """Review finding R1 (docs/REVIEW_STEP4.md): the approval was remembered under the idempotency key
+    (finding + subject + team), so after a human approved a LOW ticket, a later call with the same key
+    but priority=critical and another description ran without asking. Approval must cover every field."""
+    tb = build_toolbox(ToolContext("security", STORE, tickets=TicketStore("/nonexistent")))
+    t = tb["create_ticket_draft"]
+    answers = iter([True, False])
+    g = Guard(CONFIRM, confirm=lambda n, a: next(answers))
+    low = CreateTicketArgs(**{**GOOD, "priority": "low"})
+    changed = CreateTicketArgs(**{**GOOD, "priority": "critical", "description": "Something the person never saw."})
+    assert g(t, low) is None                                  # the person approved exactly this content
+    assert g(t, changed).status == "blocked"                  # same identity key, other content: asked again (and said no)
+    assert [q["args"]["priority"] for q in g.asked] == ["low", "critical"]
+    # the same content (only case / spacing of text differs) is still not asked twice
+    assert g(t, CreateTicketArgs(**{**GOOD, "priority": "low", "subject": "  PATCH openssl  on data_app_2"})) is None
+    assert len(g.asked) == 2
+
+
 # ---------------------------------------------------------------- the same, through the loop
 
 def session(tmp_path, script, guard, faults=None, caller="security", limits=None):

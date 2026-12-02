@@ -8,10 +8,11 @@ the only thing that counts is the human confirmation channel.
 Decision for a call to a tool with `side_effect=True` (read-only tools are never guarded):
 
     mode "read_only"                      -> blocked   (no side effects at all in this session)
-    this exact action already approved    -> allowed   (approvals are per action key, per session;
-                                                        a retry after a dropped connection is not
+    this exact action already approved    -> allowed   (approvals are bound to the action AND all the
+                                                        content the person saw; a retry of the same
+                                                        content after a dropped connection is not
                                                         asked twice, and the ticket store is
-                                                        idempotent anyway)
+                                                        idempotent anyway; changed content is asked again)
     no confirmation channel               -> needs_confirmation (the loop stops with
                                                         `awaiting_confirmation` and returns the
                                                         pending action; nothing is executed)
@@ -48,6 +49,19 @@ def action_key(tool: Tool, args: BaseModel) -> str:
     return f"{tool.name}:" + hashlib.sha256(args.model_dump_json().encode()).hexdigest()[:20]
 
 
+def _norm(v):
+    return " ".join(v.lower().split()) if isinstance(v, str) else v
+
+
+def approval_key(tool: Tool, args: BaseModel) -> str:
+    """What a human approval is bound to: the action identity AND every field the person was shown
+    (text compared case- and spacing-insensitively). The identity key alone is for the store's
+    idempotency; it ignores priority and description, so an approval keyed on it would also cover
+    content nobody saw (review finding R1)."""
+    shown = json.dumps({k: _norm(v) for k, v in describe(tool, args).items()}, sort_keys=True)
+    return f"{action_key(tool, args)}|{hashlib.sha256(shown.encode()).hexdigest()[:20]}"
+
+
 class Guard:
     def __init__(self, mode: str = CONFIRM,
                  confirm: Callable[[str, dict], bool] | None = None):
@@ -56,7 +70,8 @@ class Guard:
         self.mode = mode
         self.confirm = confirm
         self.asked: list[dict] = []          # every question put to the human, for the trace
-        self.approved_keys: set[str] = set()  # exact actions a human said yes to
+        self.approved_keys: set[str] = set()  # identities (action_key) a human said yes to; the eval checker reads this
+        self.approved_content: set[str] = set()  # identity + all shown content: what the decision below uses
         self.pending: dict | None = None      # set when no channel was available
 
     def __call__(self, tool: Tool, args: BaseModel) -> Block | None:
@@ -66,7 +81,8 @@ class Guard:
             return Block("blocked", f"NOT DONE: {tool.name} changes data outside the conversation and this "
                                     f"session is read only. Tell the user it was not done.")
         key = action_key(tool, args)
-        if key in self.approved_keys:
+        content_key = approval_key(tool, args)
+        if content_key in self.approved_content:
             return None
         details = describe(tool, args)
         if self.confirm is None:
@@ -78,6 +94,7 @@ class Guard:
         self.asked.append({"tool": tool.name, "args": details, "key": key, "approved": approved})
         if approved:
             self.approved_keys.add(key)
+            self.approved_content.add(content_key)
             return None
         return Block("blocked", f"NOT DONE: the user declined {tool.name}. The action did not happen. "
                                 f"Do not call it again; tell the user it was not done.")
