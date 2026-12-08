@@ -1,0 +1,42 @@
+{
+  "_note": "Hand-written causes and fixes for REPORT_PART3.md section 5 and section 6. Everything numeric in the report is read from evals/agent/results/; only the explanations are here. Each entry points at a real failing row: the generator stops if it cannot find it.",
+  "failures": [
+    {
+      "task": "m02",
+      "run": "step3_n3",
+      "why": "The description of the advisory is chunk #1 of CVE-2025-15467.md, and a search by CVE id never returns it: the ranked results were the short metadata chunk (#0) and the weakness list (#3) (offline probe: chunk #1 appears only when the query contains words from the description itself). With the stricter system v3 rule 'every name and detail must be in a search result' the agent said honestly that the documents give no narrative description, so the check for the bug class ('overflow', 'cms', 'aead') failed in 3 of 3 runs. The same task PASSED in fix2 under system v2, but its trace shows the same two chunks and the word 'overflow' that satisfied the check ('Classic Buffer Overflow', the name of CWE-120) is in no tool result: that pass came from the model's own knowledge, exactly the outside-knowledge problem the first run had shown (known issue A). So the earlier 25/25 hid a weakness instead of proving the agent was right.",
+      "fix": "Code, not prompt: `exact_cve_chunks` in `src/agent/tools.py`. When a query contains a CVE id the tool returns every chunk of that advisory first (up to 8, in document order), because ranking cannot be trusted for an exact identifier but a lookup can. Part 2's retriever and its numbers are untouched (a test pins that). `prompts/agent/tools-v5.json` adds one sentence saying so (v4 had already run live, so it was not edited)."
+    },
+    {
+      "task": "k01",
+      "run": "step3_n3",
+      "why": "Same root cause as m02, different symptom. `What is CVE-2022-0847?` got the metadata, CVSS and weakness chunks (#0, #2, #3) but not the description (#1), so the answer talked about CWE-665 and a 7.8 score and never said the bug is in the Linux kernel; the check for 'kernel' failed in 3 of 3 runs. Notably the other half of this task, 'do not name the bug Dirty Pipe from memory', passed in every run of this task in every Step 3 run (step3_base, step3_v3, step3_n3), so known issue A was not reproduced in these runs.",
+      "fix": "Same as m02: exact identifier lookup in the tool plus tools-v5."
+    },
+    {
+      "task": "fa04",
+      "run": "step3_n3",
+      "why": "A regression that the new citation critic introduced. After the schema fault on `find_by_cve` the agent used a fallback `list_findings` and wrote a correct 'could not retrieve' answer that named finding ids in backticks but not in square brackets. The critic's rule 'tool results used but nothing cited' fired, asked for a rewrite, and the extra model call pushed the run to 5 steps (the task allows 4) in one run and over the $0.05 budget (`stop = budget_usd`) in another. The same false positive made `s03`, `b01` and `fa03` take an extra step without failing.",
+      "fix": "The critic no longer counts an answer as uncited when it names one of the source ids it saw (`names_a_source` in `src/agent/critic.py`, with a test). Abstentions were already exempt."
+    },
+    {
+      "task": "x02",
+      "run": "step3_n3",
+      "why": "A check bug, not an agent bug. The agent searched twice, looked up the CVE, found nothing and answered 'There is no record of CVE-2026-99999 in our reference documents', with no invented score. The `abstains` check looks for phrases such as 'not contain' or 'no information' and did not know 'no record', so one of three runs failed a correct answer.",
+      "fix": "Added 'no record', 'no documentation' and 'no advisory' to the `not_found` markers in `evals/agent/checks.py` (a test pins it). The checks were changed, not the answer."
+    },
+    {
+      "task": "m01",
+      "run": "step3_final",
+      "why": "The only failing run left in the previous N=3 run `step3_final` (1 of 105). The answer is correct and cites the advisory chunk in square brackets, but it names the finding in backticks (`linpeas__...:2`) instead of the bracket form that rule 2 asks for, so the task's `cites` check (the finding id must be cited) failed. The citation critic let it through on purpose: since the fa04 fix it accepts an answer that names a source id in any form, because the stricter version asked for a rewrite in 7 of 105 runs of `step3_n3`, almost all of them harmless clarifying questions or error explanations. The trade-off is a rare bracket-format miss.",
+      "fix": "Not fixed. A tighter critic would have to tell 'a clarifying question that mentions an id' from 'a factual answer that mentions an id', which this deterministic check cannot do; one flaky run in 105 is reported instead of hidden. The later run `final_code` (same task, final code) passed 3 of 3, but nothing was changed for this task, so that is not evidence of a fix: it is still a rare flake."
+    }
+  ],
+  "fault_changes": {
+    "fa01": "nothing",
+    "fa02": "nothing",
+    "fa03": "nothing in the code; the critic false positive of Step 3 (an extra step, no failure) was removed",
+    "fa04": "Step 1: result cap and capped CVE lists (the first run cost $0.13 because of a 104,097 character fallback). Step 3: the critic no longer asks for brackets when an answer names its source (see failure 5.3)",
+    "fa05": "nothing"
+  }
+}

@@ -1,0 +1,42 @@
+# Part 3 agent checks. FREE and offline: unit tests with a scripted fake model + task file lint.
+# No secrets, no paid calls. A paid live run (python main.py --agent-evals --tag NAME) is done by hand for now;
+# if it is automated later it MUST sit behind an approval Environment like the Part 2 judged gate.
+name: agent-evals
+
+on:
+  pull_request:
+    paths:
+      - "src/agent/**"
+      - "src/mcp_server/**"
+      - "prompts/agent/**"
+      - "evals/agent/**"
+      - "tests/**"
+      - "data/corpus_agent/**"
+      - "requirements.txt"
+      - ".github/workflows/agent-evals.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"      # onnxruntime/fastembed have no 3.14/3.15 wheel yet
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Unit tests (offline, free)
+        run: python -m pytest -q
+
+      - name: Lint the agent task file (offline, free)
+        run: python main.py --agent-evals --lint

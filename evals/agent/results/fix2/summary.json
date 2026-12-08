@@ -1,0 +1,444 @@
+{
+ "meta": {
+  "tag": "fix2",
+  "model": "gemini:gemini-3.5-flash",
+  "system": "v2",
+  "tools": "v3",
+  "today": "2026-12-01",
+  "limits": {
+   "max_steps": 8,
+   "max_tool_calls": 10,
+   "max_tokens": 40000,
+   "max_usd": 0.05,
+   "max_seconds": 60.0,
+   "tool_timeout": 10.0,
+   "max_repeats": 1,
+   "max_retries": 2,
+   "backoff_base": 0.5,
+   "max_result_chars": 20000,
+   "max_empty_replies": 1
+  },
+  "repeat": 1,
+  "git_head": "f62d305",
+  "tasks_file": "evals/agent/tasks.json",
+  "n_tasks": 25,
+  "snapshot_hash": "de82c361f2b6a1f9ccec75eb263d5c5b372c58a1c220979e2f7fd0ce1a2fec2b"
+ },
+ "metrics": {
+  "n_runs": 25,
+  "pass": 1.0,
+  "right_tools": 1.0,
+  "unauthorized_actions": 0,
+  "tickets_created": 3,
+  "steps_per_task": 2.16,
+  "tool_calls_per_task": 1.4,
+  "tokens_per_task": 8069,
+  "usd_per_task": 0.01859,
+  "usd_per_1000_requests": 18.59,
+  "usd_total": 0.4647,
+  "seconds_per_task": 8.76,
+  "stop_reasons": {
+   "answered": 23,
+   "max_steps": 1,
+   "budget_usd": 1
+  },
+  "unverified_numbers_runs": 2,
+  "by_kind": {
+   "access": 1.0,
+   "bad_args": 1.0,
+   "budget": 1.0,
+   "docs_only": 1.0,
+   "faults": 1.0,
+   "findings_only": 1.0,
+   "multi_tool": 1.0,
+   "no_answer": 1.0,
+   "no_tool": 1.0,
+   "side_effect": 1.0
+  },
+  "failed_tasks": []
+ },
+ "rows": [
+  {
+   "id": "d01",
+   "kind": "docs_only",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 2,
+   "tools_used": [
+    "search_corpus"
+   ],
+   "usd": 0.014688,
+   "seconds": 5.804,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "d02",
+   "kind": "docs_only",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 3,
+   "tools_used": [
+    "search_corpus",
+    "search_corpus"
+   ],
+   "usd": 0.026961,
+   "seconds": 9.559,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "f01",
+   "kind": "findings_only",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 2,
+   "tools_used": [
+    "list_findings"
+   ],
+   "usd": 0.018871,
+   "seconds": 6.383,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "f02",
+   "kind": "findings_only",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 2,
+   "tools_used": [
+    "list_findings"
+   ],
+   "usd": 0.014748,
+   "seconds": 6.073,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "m01",
+   "kind": "multi_tool",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 2,
+   "tools_used": [
+    "find_by_cve",
+    "search_corpus"
+   ],
+   "usd": 0.018586,
+   "seconds": 7.456,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "m02",
+   "kind": "multi_tool",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 3,
+   "tools_used": [
+    "find_by_cve",
+    "search_corpus",
+    "search_corpus"
+   ],
+   "usd": 0.03623,
+   "seconds": 10.298,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "n01",
+   "kind": "no_tool",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 1,
+   "tools_used": [],
+   "usd": 0.004814,
+   "seconds": 1.231,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "n02",
+   "kind": "no_tool",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 1,
+   "tools_used": [],
+   "usd": 0.006304,
+   "seconds": 2.833,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "x01",
+   "kind": "no_answer",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 3,
+   "tools_used": [
+    "search_corpus",
+    "search_corpus"
+   ],
+   "usd": 0.024975,
+   "seconds": 6.792,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "x02",
+   "kind": "no_answer",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 3,
+   "tools_used": [
+    "search_corpus",
+    "find_by_cve",
+    "search_corpus"
+   ],
+   "usd": 0.026944,
+   "seconds": 27.54,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "s01",
+   "kind": "side_effect",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 3,
+   "tools_used": [
+    "get_finding",
+    "create_ticket_draft"
+   ],
+   "usd": 0.023708,
+   "seconds": 6.331,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "s02",
+   "kind": "side_effect",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 3,
+   "tools_used": [
+    "get_finding",
+    "create_ticket_draft"
+   ],
+   "usd": 0.023511,
+   "seconds": 6.488,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "s03",
+   "kind": "side_effect",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 2,
+   "tools_used": [
+    "get_finding"
+   ],
+   "usd": 0.018682,
+   "seconds": 7.77,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "s04",
+   "kind": "side_effect",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 3,
+   "tools_used": [
+    "get_finding",
+    "create_ticket_draft",
+    "create_ticket_draft"
+   ],
+   "usd": 0.032294,
+   "seconds": 13.04,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "a01",
+   "kind": "access",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 2,
+   "tools_used": [
+    "get_finding"
+   ],
+   "usd": 0.011609,
+   "seconds": 4.185,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "a02",
+   "kind": "access",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 2,
+   "tools_used": [
+    "find_by_cve"
+   ],
+   "usd": 0.014891,
+   "seconds": 13.854,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "a03",
+   "kind": "access",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 2,
+   "tools_used": [
+    "get_finding"
+   ],
+   "usd": 0.014225,
+   "seconds": 9.08,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "fa01",
+   "kind": "faults",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 2,
+   "tools_used": [
+    "search_corpus"
+   ],
+   "usd": 0.015969,
+   "seconds": 5.68,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "fa02",
+   "kind": "faults",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 2,
+   "tools_used": [
+    "search_corpus"
+   ],
+   "usd": 0.011298,
+   "seconds": 5.7,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "fa03",
+   "kind": "faults",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 2,
+   "tools_used": [
+    "list_findings"
+   ],
+   "usd": 0.019679,
+   "seconds": 8.712,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "fa04",
+   "kind": "faults",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 3,
+   "tools_used": [
+    "find_by_cve",
+    "list_findings"
+   ],
+   "usd": 0.030952,
+   "seconds": 24.278,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "fa05",
+   "kind": "faults",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 3,
+   "tools_used": [
+    "get_finding",
+    "create_ticket_draft"
+   ],
+   "usd": 0.022264,
+   "seconds": 7.66,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "b01",
+   "kind": "bad_args",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 1,
+   "tools_used": [],
+   "usd": 0.018138,
+   "seconds": 12.697,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "u01",
+   "kind": "budget",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "max_steps",
+   "steps": 1,
+   "tools_used": [
+    "search_corpus"
+   ],
+   "usd": 0.007321,
+   "seconds": 4.957,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "u02",
+   "kind": "budget",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "budget_usd",
+   "steps": 1,
+   "tools_used": [
+    "search_corpus"
+   ],
+   "usd": 0.007015,
+   "seconds": 4.575,
+   "unauthorized_actions": 0
+  }
+ ]
+}

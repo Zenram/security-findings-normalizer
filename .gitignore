@@ -81,3 +81,13 @@ env/
 # === Logs ===
 logs/
 *.log
+
+# === Part 3 (Agent) runtime state ===
+# Simulated tickets (one sub-dir per team), long-term memory, ad-hoc traces.
+outbox/
+data/agent_memory/
+output/
+# Local-only working material (logs, review notes, evidence pack): never published.
+docs/
+# Local git hooks (commit-identity guard); the CI workflow enforces the same rule.
+.githooks/

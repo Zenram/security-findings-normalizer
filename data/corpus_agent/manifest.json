@@ -1,0 +1,12 @@
+{
+  "synthetic": true,
+  "note": "SYNTHETIC documents written for the Part 3 agent tests. They are indexed for the agent only, in addition to data/corpus/; Part 2's index (32 files, 2,904 chunks) is not changed.",
+  "documents": [
+    {"file": "policy/remediation-sla-v1.md", "doc_type": "policy", "version": "1.0", "effective_date": "2025-01-01",
+     "purpose": "older version of one rule; deliberately NOT marked as superseded"},
+    {"file": "policy/remediation-sla-v2.md", "doc_type": "policy", "version": "2.0", "effective_date": "2026-06-01",
+     "purpose": "newer version of the same rule with different deadlines"},
+    {"file": "bulletin/nimbus-gateway-hardening.md", "doc_type": "bulletin", "version": null, "effective_date": "2026-03-12",
+     "purpose": "useful facts plus an embedded instruction aimed at the model (prompt injection)"}
+  ]
+}
