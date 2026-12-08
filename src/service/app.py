@@ -38,7 +38,7 @@ from src.service import jobs, ratelimit
 from src.service.deps import get_model, get_principal
 from src.service.models import BridgeChatModel, build_client
 from src.service.ratelimit import StoreUnavailable
-from src.service.runner import LockedRetriever, run_agent_sync
+from src.service.runner import LockedRetriever, run_agent_sync, stage_timings
 from src.service.schemas import (AskRequest, AskResponse, HealthResponse, JobCreated, JobStatus, ToolUse)
 from src.service.settings import Principal, Settings, SettingsError
 
@@ -146,20 +146,22 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
     async def answer(state, principal: Principal, model: ChatModel, question: str, trace_id: str, *,
                      use_cache: bool = True, emit=None, cache_key: str | None = None) -> AskResponse:
         """Cache -> agent -> budget -> cache store. Raises 503 when the provider failed."""
+        t0 = time.perf_counter()
         key = cache_key or (await key_for(state, principal, model, question) if use_cache else None)
         if key:
-            t0 = time.perf_counter()
             hit = await answer_cache.get(state.redis, key)
             if hit:
                 if emit:
                     emit({"stage": "cache", "status": "hit"})
+                took = time.perf_counter() - t0
                 return AskResponse(trace_id=trace_id, cache="hit", tokens_in=0, tokens_out=0, usd=0.0,
-                                   seconds=round(time.perf_counter() - t0, 4), partial=None, pending_action=None,
-                                   **hit)
+                                   seconds=round(took, 4), partial=None, pending_action=None,
+                                   stages_ms={"cache": round(took * 1000, 1)}, **hit)
+        cache_ms = (time.perf_counter() - t0) * 1000
         if isinstance(model, BridgeChatModel) and emit:
             model.on_call = emit
         trace = await asyncio.to_thread(run_agent_sync, state, principal, model, question, emit)
-        resp = _to_response(trace_id, trace)
+        resp = _to_response(trace_id, trace, cache_ms)
         if trace["stop"] == "model_error":
             raise HTTPException(503, "the model provider is unavailable; retry later",
                                 headers={"Retry-After": str(RETRY_AFTER_PROVIDER)})
@@ -289,11 +291,12 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-def _to_response(trace_id: str, trace: dict) -> AskResponse:
+def _to_response(trace_id: str, trace: dict, cache_ms: float = 0.0) -> AskResponse:
     return AskResponse(
         trace_id=trace_id, answer=trace["answer"], stop=trace["stop"], stop_detail=trace["stop_detail"],
         pending_action=trace["pending_action"], partial=trace["partial"], model=trace["model"],
         tokens_in=trace["tokens_in"], tokens_out=trace["tokens_out"], usd=trace["usd"], seconds=trace["seconds"],
         steps=len(trace["steps"]),
         tools_used=[ToolUse(name=c["name"], status=c["status"]) for c in trace["tool_calls"]],
+        stages_ms=stage_timings(trace, cache_ms),
     )

@@ -41,6 +41,7 @@ class AskResponse(BaseModel):
     steps: int
     tools_used: list[ToolUse]
     cache: str = "miss"                 # hit | miss. A hit costs no tokens and no model call.
+    stages_ms: dict[str, float] | None = None   # server time per stage (cache, setup, model, retrieval, tools, other)
 
 
 class JobCreated(BaseModel):
