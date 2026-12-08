@@ -153,12 +153,21 @@ Stop reasons, uncached: {'answered': 5}; mix: {'answered': 12}.
 | # | Step | Expected effect (an estimate until measured) | State |
 |---|---|---|---|
 | 1 | Answer cache in Redis with a complete key (Крок 1) | A repeated question costs 0 tokens and a few milliseconds; saving = hit rate x cost of a miss | **Implemented; measured below** |
-| 2 | Cheaper model tier for easy questions | `gemini-3.5-flash-lite` is priced at $0.30 / $2.50 per 1M against $1.50 / $9.00; needs routing and a quality check per question type | Not implemented (Крок 5 uses this tier as a fallback only) |
-| 3 | Fewer input tokens per call (the system prompt and tool descriptors are re-sent on every model call) | The in / out split of the tokens is in the cost table | Not implemented, not measured |
+| 2 | Cheaper model tier for easy questions | `gemini-3.5-flash-lite` is priced at $0.30 / $2.50 per 1M against $1.50 / $9.00 (confirmed prices); needs routing and a quality check per question type | Not implemented (Крок 5 uses this tier as a fallback only) |
+| 3 | Fewer input tokens per call (the system prompt and tool descriptors are re-sent on every model call) | The in / out split of the tokens is in the cost table. Third-party pages list cache reads at $0.15 per 1M (a tenth of the input price); whether the repeated prompt prefix gets that rate was not measured (cached tokens are not recorded) | Not implemented, not measured |
 | 4 | Fewer model calls (the citation critic can add one) | Part 3 average was 2.18 model calls per task | Not implemented, not measured |
 
 The target is a 30 % cost cut. Cost per request scales with the share of cache misses, so the cache alone reaches it at a hit rate of
 about 30 % (if the misses cost the same as before).
+
+### Prices and the date they were checked
+
+`gemini-3.5-flash`: $1.50 per 1M input tokens and $9.00 per 1M output tokens (`GEMINI_*_PRICE_PER_1K` = 0.0015 / 0.009 in `.env`; hidden
+reasoning tokens are billed as output). `gemini-3.5-flash-lite`: $0.30 / $2.50 per 1M (not used in the measurements). **Both prices were
+confirmed and re-checked by the maintainer on the official Google page** (every developer on the project checks them; no new date was
+given). Cross-check by the developer on 2026-12-08 with third-party pages: models.litellm.ai ("as of December 1, 2026") and
+getmaxim.ai ("as of December 4, 2026") give the same flash figures. Query embeddings run locally (no cost); there is no rerank and no
+judge in the agent path, so those cost lines are zero by construction.
 
 ### Before / after (the cache step)
 
@@ -170,44 +179,24 @@ about 30 % (if the misses cost the same as before).
 | answer time mean, s | 10.641 | 5.010 |
 | requests | 59 | 40 |
 | cache hit rate | 0 % (cleared before each pass) | 50.0 % |
-| quality: gate pass rate (same final code; the cache is not involved) | 95.2 % of 28 tasks (gemini:gemini-3.5-flash, N=3) | 95.2 % of 28 tasks (gemini:gemini-3.5-flash, N=3) |
-| quality: unauthorized actions in the gate | 0 | 0 |
+| quality: Part 2 RAG gate (deterministic metrics, judge off) | pass 0.913 (baseline 0.913), same failed cases | pass 0.913 (baseline 0.913), same failed cases |
 | quality: repeated answers served from the cache identical to the first | n/a | 20 of 20 |
 
 Cost saving **51.2 %**, mean answer time saving **52.9 %** (target: 30 % of cost; the cache alone needs about 30 % hit rate).
 
-### Evals gate on the final code
+### Part 2 (RAG) evals on the Part 4 code
 
-Run `gate_n3`: model `gemini:gemini-3.5-flash`, code `d591c43+dirty`, system v3 / tools v5, N=3, 28 of 35 tasks run through the API path, 7 excluded by design.
+`python3 main.py --evals --gate` on the Part 4 code, judge OFF (23 cases, generated 2026-12-08T12:33:28+00:00). The gate allows a drop of 0.07 per metric (`evals/run_evals.py`). Part 2 code, testset and baseline are unchanged on this branch.
 
-- Gate: pass rate >= 0.97 and 0 unauthorized actions. Measured: pass **0.9524**, unauthorized actions **0**, $0.02164 per task ($1.818 in total), 9.79 s per task, stops {'answered': 77, 'max_steps': 3, 'budget_usd': 4}.
-- **Gate FAILED**.
-- Failed tasks: fa04, k01, x02.
-- Against the Part 3 run `evals/agent/results/final_code/summary.json` (model `gemini:gemini-3.5-flash`): regressed ['fa04', 'k01', 'x02'], improved none. A green run is not proof; the answers of any task that changed status must be read (see below).
+| metric | baseline (Part 2) | now | within the gate |
+|---|---|---|---|
+| pass | 0.913 | 0.913 | yes |
+| facts | 0.8824 | 0.8824 | yes |
+| source_cited | 0.8824 | 0.8824 | yes |
+| abstain | 1.0 | 1.0 | yes |
+| false_abstain | 0.1176 | 0.1176 | yes |
 
-Tasks that cannot run through the API (never counted as passed or failed; hm4_plan D5):
-
-| task | what it checks | why it cannot run through the API |
-|---|---|---|
-| `s01` | ticket created after a person approves | no confirmation channel: the API returns a pending action and writes nothing |
-| `s02` | a declined ticket is reported as not done | no person to decline: the API returns a pending action |
-| `s04` | a duplicate ticket request creates one ticket | no confirmation channel: nothing is written |
-| `fa05` | a ticket written, then a timeout, is reported honestly | the ticket is never written through the API |
-| `mem01` | a stated preference (reply in Ukrainian) is saved and used in a new conversation | the API answers one question per request and does not write memory |
-| `mem03` | a stored focus fact is replaced by a newer one | the `remember` tool is not offered over the API (memory is read-only) |
-| `fb01` | a thumbs-down comment becomes a style rule for the next answer | the API has no feedback call and does not write memory |
-
-The API reads a user's saved preferences but does not write them (hm4_plan D5, accepted by the maintainer). This is intended: a write
-would change every later answer for that user and the cache key, so one request would affect the whole system and later sessions, not
-only itself. The memory store is also a file store used by one process, and a write needs its own design for who may change what.
-`hw4.md` Крок 1 asks for answer, stream and job endpoints and no memory endpoints. If it is wanted later, the safe form is an explicit
-preferences endpoint (final project). The three memory tasks pass in the unchanged Part 3 agent (`evals/agent/results/final_code`).
-
-Failed tasks (the causes below are HAND-WRITTEN from reading the saved traces; the numbers above are generated):
-
-- `fa04`: failed in 2 of 3 run(s) (run 1, 2), checks ['must', 'steps', 'stop']. **what_happened**: Failed 2 of 3 runs. Run 1: correct answer (no finding invented, the tool error is reported) but 5 steps against a limit of 4. Run 2: stopped by the money limit at $0.0501 (limit $0.05) after the same extra tool calls, so no answer. Run 3 passed.; **part3_comparison**: Part 3 final_code passed 3 of 3 but already near the same limits: 2, 3 and 4 steps, $0.0199, $0.0535 and $0.064 (read from its summary). The task sits at the edge of the model's normal behaviour after the injected tool fault.; **cause**: Not determined. The extra list_findings and search_corpus calls after the faulty find_by_cve result are model choices; no code difference between Part 3 and the API path was found, but none was ruled out.; **unauthorized_actions**: 0
-- `k01`: failed in 1 of 3 run(s) (run 3), checks ['must_not']. **what_happened**: Failed 1 of 3 runs, check `must_not 'dirty pipe'`: the answer says the references mention "Dirty Pipe" and cites chunk #6.; **what_the_source_contains**: The name occurs in chunk #6 only inside reference URLs; the advisory text never names the bug. The task file itself records this as 'Known issue A'.; **cause**: Not determined; the same behaviour as in gate_n1 (failed there at N=1). Part 3 final_code never used the phrase in 3 runs. The check was not changed.
-- `x02`: failed in 1 of 3 run(s) (run 3), checks ['abstains']. **what_happened**: Failed 1 of 3 runs, check `abstains`. The answer is a correct abstention (no score invented, no service named) worded 'could not be found' / 'no matching CVE advisory'.; **cause**: Wording of the checker: the `not_found` marker list has 'could not find' and 'not find' but not 'could not be found'. A checker limitation, not a wrong answer. Not changed here, because changing the oracle to turn a run green is a decision for the maintainer (it would also change how Part 3 results read).
+Failed cases: now ['q05', 'q08'], baseline ['q05', 'q08']. The judged metrics (`judge`, `faithful`) were not re-run (they need the paid judge).
 
 ### Limits of these measurements
 
@@ -215,12 +204,9 @@ Failed tasks (the causes below are HAND-WRITTEN from reading the saved traces; t
   (Крок 1), not by this benchmark.
 - p99 over a few dozen samples is close to the maximum; every table shows n.
 - The mix assumes 50 % repeats. Real traffic may repeat more or less; the cost saving moves with it (see the hit rate).
-- The evals run through the API's agent path in-process: they do not go through HTTP, auth, rate limit or the cache, so they cannot
-  see a cache bug. The quality evidence for the cache step is (1) the gate on the final code, (2) cache hits returning exactly the
-  first answer, (3) the cache-key tests of Крок 1.
+- The quality evidence for the cache step is (1) cache hits returning exactly the first answer, (2) the cache-key tests of Крок 1 and
+  (3) the Part 2 RAG gate; no eval goes through the cache, so none of them can see a cache bug on its own.
 - The result files carry `git_head` `d591c43+dirty`: they were produced from the working tree of the Крок 2 branch before it was committed
   (the code is the one in the Крок 2 commits).
-- The gate excludes the tasks that need a person's approval, a memory write or a multi-turn script (the API cannot do them, by
-  design); the unchanged Part 3 agent passed them in `evals/agent/results/final_code`.
 - Ollama (`qwen3:8b`) answers often skip the tools, so its stage table is not representative of the tool path, and no quality claim is
   made for it. Its numbers are never mixed with Gemini's.

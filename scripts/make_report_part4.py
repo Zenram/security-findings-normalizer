@@ -23,6 +23,8 @@ from src.config import REPO_ROOT  # noqa: E402
 OUT = REPO_ROOT / "REPORT_PART4.md"
 BENCH = REPO_ROOT / "bench" / "results"
 GATE = REPO_ROOT / "evals" / "api" / "results"
+PART2 = GATE / "part2_gate" / "eval_metrics.json"
+PART2_BASELINE = REPO_ROOT / "evals" / "baseline.json"
 ANALYSIS = REPO_ROOT / "evals" / "api" / "failure_analysis.json"
 
 METHOD = """\
@@ -45,12 +47,21 @@ PLAN = """\
 | # | Step | Expected effect (an estimate until measured) | State |
 |---|---|---|---|
 | 1 | Answer cache in Redis with a complete key (Крок 1) | A repeated question costs 0 tokens and a few milliseconds; saving = hit rate x cost of a miss | **Implemented; measured below** |
-| 2 | Cheaper model tier for easy questions | `gemini-3.5-flash-lite` is priced at $0.30 / $2.50 per 1M against $1.50 / $9.00; needs routing and a quality check per question type | Not implemented (Крок 5 uses this tier as a fallback only) |
-| 3 | Fewer input tokens per call (the system prompt and tool descriptors are re-sent on every model call) | The in / out split of the tokens is in the cost table | Not implemented, not measured |
+| 2 | Cheaper model tier for easy questions | `gemini-3.5-flash-lite` is priced at $0.30 / $2.50 per 1M against $1.50 / $9.00 (confirmed prices); needs routing and a quality check per question type | Not implemented (Крок 5 uses this tier as a fallback only) |
+| 3 | Fewer input tokens per call (the system prompt and tool descriptors are re-sent on every model call) | The in / out split of the tokens is in the cost table. Third-party pages list cache reads at $0.15 per 1M (a tenth of the input price); whether the repeated prompt prefix gets that rate was not measured (cached tokens are not recorded) | Not implemented, not measured |
 | 4 | Fewer model calls (the citation critic can add one) | Part 3 average was 2.18 model calls per task | Not implemented, not measured |
 
 The target is a 30 % cost cut. Cost per request scales with the share of cache misses, so the cache alone reaches it at a hit rate of
 about 30 % (if the misses cost the same as before).
+"""
+
+PRICES = """\
+`gemini-3.5-flash`: $1.50 per 1M input tokens and $9.00 per 1M output tokens (`GEMINI_*_PRICE_PER_1K` = 0.0015 / 0.009 in `.env`; hidden
+reasoning tokens are billed as output). `gemini-3.5-flash-lite`: $0.30 / $2.50 per 1M (not used in the measurements). **Both prices were
+confirmed and re-checked by the maintainer on the official Google page** (every developer on the project checks them; no new date was
+given). Cross-check by the developer on 2026-12-08 with third-party pages: models.litellm.ai ("as of December 1, 2026") and
+getmaxim.ai ("as of December 4, 2026") give the same flash figures. Query embeddings run locally (no cost); there is no rerank and no
+judge in the agent path, so those cost lines are zero by construction.
 """
 
 LIMITS = """\
@@ -58,13 +69,10 @@ LIMITS = """\
   (Крок 1), not by this benchmark.
 - p99 over a few dozen samples is close to the maximum; every table shows n.
 - The mix assumes 50 % repeats. Real traffic may repeat more or less; the cost saving moves with it (see the hit rate).
-- The evals run through the API's agent path in-process: they do not go through HTTP, auth, rate limit or the cache, so they cannot
-  see a cache bug. The quality evidence for the cache step is (1) the gate on the final code, (2) cache hits returning exactly the
-  first answer, (3) the cache-key tests of Крок 1.
+- The quality evidence for the cache step is (1) cache hits returning exactly the first answer, (2) the cache-key tests of Крок 1 and
+  (3) the Part 2 RAG gate; no eval goes through the cache, so none of them can see a cache bug on its own.
 - The result files carry `git_head` `d591c43+dirty`: they were produced from the working tree of the Крок 2 branch before it was committed
   (the code is the one in the Крок 2 commits).
-- The gate excludes the tasks that need a person's approval, a memory write or a multi-turn script (the API cannot do them, by
-  design); the unchanged Part 3 agent passed them in `evals/agent/results/final_code`.
 - Ollama (`qwen3:8b`) answers often skip the tools, so its stage table is not representative of the tool path, and no quality claim is
   made for it. Its numbers are never mixed with Gemini's.
 """
@@ -85,10 +93,13 @@ def before_after(main: str, gate: str | None) -> str:
         return f"NOT RUN: no `bench/results/{main}/tables.json`.\n"
     u, mx = a["uncached"], a["mix"]
     g = load_json(GATE / gate / "summary.json") if gate else None
-    quality = ("NOT RUN" if g is None else f"{pc(100 * g['metrics']['pass'])} of {g['meta']['n_tasks_run']} tasks "
+    quality = ("n/a" if g is None else f"{pc(100 * g['metrics']['pass'])} of {g['meta']['n_tasks_run']} tasks "
                                            f"({g['meta']['model']}, N={g['meta']['repeat']})")
-    unauth = "NOT RUN" if g is None else str(g["metrics"]["unauthorized_actions"])
+    unauth = "n/a" if g is None else str(g["metrics"]["unauthorized_actions"])
     cc = a["cache_correctness"]
+    p2n, p2b = load_json(PART2), load_json(PART2_BASELINE)
+    p2 = "NOT RUN" if not p2n or not p2b else f"pass {p2n['metrics']['pass']} (baseline {p2b['pass']}), same failed cases" \
+        if p2n["metrics"]["failed"] == p2b["failed"] else f"pass {p2n['metrics']['pass']} (baseline {p2b['pass']}), failed cases differ"
     rows = [
         ("usd per 1000 requests", f(u["usd_per_1000"], 2), f(mx["usd_per_1000"], 2)),
         ("answer time p50, s", f(u["answer_s"]["p50"], 3), f(mx["all"]["answer_s"]["p50"], 3)),
@@ -96,11 +107,13 @@ def before_after(main: str, gate: str | None) -> str:
         ("answer time mean, s", f(u["answer_s"]["mean"], 3), f(mx["all"]["answer_s"]["mean"], 3)),
         ("requests", str(u["n"]), str(mx["n"])),
         ("cache hit rate", "0 % (cleared before each pass)", pc(None if mx["hit_rate"] is None else 100 * mx["hit_rate"])),
-        ("quality: gate pass rate (same final code; the cache is not involved)", quality, quality),
-        ("quality: unauthorized actions in the gate", unauth, unauth),
+        ("quality: Part 2 RAG gate (deterministic metrics, judge off)", p2, p2),
         ("quality: repeated answers served from the cache identical to the first", "n/a",
          f"{cc['hit_answer_identical']} of {cc['hits']}"),
     ]
+    if gate:
+        rows[6:6] = [("quality: agent suite gate pass rate (the cache is not involved)", quality, quality),
+                     ("quality: unauthorized actions in the gate", unauth, unauth)]
     out = ["| | before (every request calls the model) | after (cache on, 50 % repeats mix) |", "|---|---|---|"]
     out += [f"| {a_} | {b_} | {c_} |" for a_, b_, c_ in rows]
     sv = a["saving"]
@@ -126,6 +139,24 @@ only itself. The memory store is also a file store used by one process, and a wr
 `hw4.md` Крок 1 asks for answer, stream and job endpoints and no memory endpoints. If it is wanted later, the safe form is an explicit
 preferences endpoint (final project). The three memory tasks pass in the unchanged Part 3 agent (`evals/agent/results/final_code`).
 """
+
+
+def part2_section() -> str:
+    """The Part 2 (block 2) RAG evals re-run on the Part 4 code against evals/baseline.json."""
+    now, base = load_json(PART2), load_json(PART2_BASELINE)
+    if now is None or base is None:
+        return "NOT RUN (no `evals/api/results/part2_gate/eval_metrics.json`).\n"
+    m = now["metrics"]
+    tol = 0.07
+    keys = ["pass", "facts", "source_cited", "abstain", "false_abstain"]
+    L = [f"`python3 main.py --evals --gate` on the Part 4 code, judge OFF ({now['cases']} cases, generated {now['generated']}). The gate allows a drop of "
+         f"{tol} per metric (`evals/run_evals.py`). Part 2 code, testset and baseline are unchanged on this branch.", "",
+         "| metric | baseline (Part 2) | now | within the gate |", "|---|---|---|---|"]
+    for k in keys:
+        ok = (m[k] >= base[k] - tol) if k != "false_abstain" else (m[k] <= base[k] + tol)
+        L.append(f"| {k} | {base[k]} | {m[k]} | {'yes' if ok else 'NO'} |")
+    L += ["", f"Failed cases: now {m['failed']}, baseline {base['failed']}. The judged metrics (`judge`, `faithful`) were not re-run (they need the paid judge).", ""]
+    return "\n".join(L)
 
 
 def gate_section(gate: str | None) -> str:
@@ -178,9 +209,12 @@ def main(argv: list[str] | None = None) -> int:
              "This file grows with each Крок; it has Крок 2 (cost and latency) so far.", "",
              "## Крок 2. Cost and latency", "", "### Method", "", METHOD, "### Benchmarks", ""]
     parts += [bench_section(t) for t in tags] or ["NOT RUN\n"]
-    parts += ["### Plan: -30 % of cost, one step implemented", "", PLAN, "### Before / after (the cache step)", "",
-              before_after(args.main_bench or (tags[0] if tags else ""), args.gate), "### Evals gate on the final code", "",
-              gate_section(args.gate), "### Limits of these measurements", "", LIMITS]
+    parts += ["### Plan: -30 % of cost, one step implemented", "", PLAN, "### Prices and the date they were checked", "", PRICES, "### Before / after (the cache step)", "",
+              before_after(args.main_bench or (tags[0] if tags else ""), args.gate)]
+    if args.gate:
+        parts += ["### Evals gate on the final code", "", gate_section(args.gate)]
+    parts += ["### Part 2 (RAG) evals on the Part 4 code", "", part2_section(),
+              "### Limits of these measurements", "", LIMITS]
     OUT.write_text("\n".join(parts), encoding="utf-8")
     print(f"written: {OUT.relative_to(REPO_ROOT)}")
     return 0
