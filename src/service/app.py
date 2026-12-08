@@ -5,7 +5,8 @@ client, the read-only findings store, the (locked) retriever and the read-only m
 `Session` (own toolbox, guard, limits), run in a worker thread because the Part 3 agent loop is synchronous and
 must not run on the event loop.
 
-Order of checks for /ask:  key (401) -> body (422) -> rate limit (429) -> daily budget (429) -> cache -> agent -> usage is added to the budget -> the answer is cached if it is clean.
+Order of checks for /ask, /ask/stream and /jobs:  key (401) -> body (422) -> rate limit (429) -> daily budget (429)
+-> cache -> agent -> usage is added to the budget -> the answer is cached if it is clean.
 
 Run:  uvicorn --factory src.service.app:create_app --host 0.0.0.0 --port 8000     (ONE worker: see README)
 """
@@ -23,7 +24,7 @@ from contextlib import asynccontextmanager
 from typing import Callable
 
 import redis.asyncio as aioredis
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from src.agent.config import today
@@ -33,12 +34,12 @@ from src.agent.runtime import DEFAULT_SYSTEM_VERSION, DEFAULT_TOOLS_VERSION
 from src.config import REPO_ROOT
 from src.mcp_server.store import FindingsStore
 from src.service import cache as answer_cache
-from src.service import ratelimit
+from src.service import jobs, ratelimit
 from src.service.deps import get_model, get_principal
 from src.service.models import BridgeChatModel, build_client
 from src.service.ratelimit import StoreUnavailable
 from src.service.runner import LockedRetriever, run_agent_sync
-from src.service.schemas import (AskRequest, AskResponse, HealthResponse, ToolUse)
+from src.service.schemas import (AskRequest, AskResponse, HealthResponse, JobCreated, JobStatus, ToolUse)
 from src.service.settings import Principal, Settings, SettingsError
 
 log = logging.getLogger("service")
@@ -93,6 +94,12 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
             st.retriever = None
         st.redis = (redis_factory or default_redis_factory)(cfg.redis_url)
         try:
+            try:
+                n = await jobs.mark_interrupted(st.redis)
+                if n:
+                    log.warning("marked %d job(s) as failed: interrupted by a restart", n)
+            except Exception as e:                                   # Redis down at startup: /health will say so
+                log.warning("could not scan for interrupted jobs: %s", type(e).__name__)
             yield
         finally:
             await st.redis.aclose()
@@ -140,17 +147,18 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
             memory_hash=answer_cache.memory_hash(block), data_fingerprint=state.data_fingerprint, today=today())
 
     async def answer(state, principal: Principal, model: ChatModel, question: str, trace_id: str, *,
-                     emit=None, cache_key: str | None = None) -> AskResponse:
+                     use_cache: bool = True, emit=None, cache_key: str | None = None) -> AskResponse:
         """Cache -> agent -> budget -> cache store. Raises 503 when the provider failed."""
-        key = cache_key or await key_for(state, principal, model, question)
-        t0 = time.perf_counter()
-        hit = await answer_cache.get(state.redis, key)
-        if hit:
-            if emit:
-                emit({"stage": "cache", "status": "hit"})
-            return AskResponse(trace_id=trace_id, cache="hit", tokens_in=0, tokens_out=0, usd=0.0,
-                               seconds=round(time.perf_counter() - t0, 4), partial=None, pending_action=None,
-                               **hit)
+        key = cache_key or (await key_for(state, principal, model, question) if use_cache else None)
+        if key:
+            t0 = time.perf_counter()
+            hit = await answer_cache.get(state.redis, key)
+            if hit:
+                if emit:
+                    emit({"stage": "cache", "status": "hit"})
+                return AskResponse(trace_id=trace_id, cache="hit", tokens_in=0, tokens_out=0, usd=0.0,
+                                   seconds=round(time.perf_counter() - t0, 4), partial=None, pending_action=None,
+                                   **hit)
         if isinstance(model, BridgeChatModel) and emit:
             model.on_call = emit
         trace = await asyncio.to_thread(run_agent_sync, state, principal, model, question, emit)
@@ -159,7 +167,7 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
             raise HTTPException(503, "the model provider is unavailable; retry later",
                                 headers={"Retry-After": str(RETRY_AFTER_PROVIDER)})
         await _charge(state, principal, resp)
-        if answer_cache.cacheable(trace):
+        if key and answer_cache.cacheable(trace):
             await answer_cache.put(state.redis, key, resp, state.settings.cache_ttl_seconds)
         return resp
 
@@ -233,6 +241,52 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
 
         return StreamingResponse(events(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    # ------------------------------------------------------------------ jobs
+
+    @app.post("/jobs", status_code=202, response_model=JobCreated)
+    async def create_job(body: AskRequest, request: Request, background: BackgroundTasks,
+                         principal: Principal = Depends(get_principal), model: ChatModel = Depends(get_model)):
+        state = request.app.state
+        await admit(state, principal)
+        try:
+            job_id = await jobs.create(state.redis, principal.key_id)
+        except StoreUnavailable as e:
+            raise HTTPException(503, "the job store is unavailable; retry later", headers={"Retry-After": "10"}) from e
+        background.add_task(_run_job, state, job_id, principal, model, body.question)
+        return JobCreated(job_id=job_id, status=jobs.QUEUED, status_url=f"/jobs/{job_id}")
+
+    async def _run_job(state, job_id: str, principal: Principal, model: ChatModel, question: str) -> None:
+        try:
+            await jobs.update(state.redis, job_id, status=jobs.RUNNING)
+            resp = await answer(state, principal, model, question, job_id, use_cache=False)
+            await jobs.update(state.redis, job_id, status=jobs.DONE, finished_at=f"{time.time():.3f}",
+                              result=resp.model_dump_json())
+        except HTTPException as e:
+            await _fail_job(state, job_id, str(e.detail))
+        except Exception as e:                                        # never leak internals into the job record
+            log.exception("job %s crashed", job_id)
+            await _fail_job(state, job_id, "internal error")
+
+    async def _fail_job(state, job_id: str, message: str) -> None:
+        try:
+            await jobs.update(state.redis, job_id, status=jobs.FAILED, error=message,
+                              finished_at=f"{time.time():.3f}")
+        except StoreUnavailable:
+            log.error("could not record the failure of job %s", job_id)
+
+    @app.get("/jobs/{job_id}", response_model=JobStatus)
+    async def job_status(job_id: str, request: Request, principal: Principal = Depends(get_principal)):
+        try:
+            data = await jobs.load(request.app.state.redis, job_id, principal.key_id)
+        except StoreUnavailable as e:
+            raise HTTPException(503, "the job store is unavailable; retry later", headers={"Retry-After": "10"}) from e
+        if data is None:
+            raise HTTPException(404, "job not found")
+        result = AskResponse.model_validate_json(data["result"]) if data.get("result") else None
+        return JobStatus(job_id=job_id, status=data["status"], created_at=float(data["created_at"]),
+                         finished_at=float(data["finished_at"]) if data.get("finished_at") else None,
+                         result=result, error=data.get("error"))
 
     return app
 

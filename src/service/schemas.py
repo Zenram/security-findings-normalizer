@@ -43,6 +43,21 @@ class AskResponse(BaseModel):
     cache: str = "miss"                 # hit | miss. A hit costs no tokens and no model call.
 
 
+class JobCreated(BaseModel):
+    job_id: str
+    status: str
+    status_url: str
+
+
+class JobStatus(BaseModel):
+    job_id: str
+    status: str                         # queued | running | done | failed
+    created_at: float
+    finished_at: float | None = None
+    result: AskResponse | None = None
+    error: str | None = None
+
+
 class HealthResponse(BaseModel):
     status: str                         # ok | degraded
     redis: str                          # ok | down
