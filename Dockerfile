@@ -1,5 +1,6 @@
-# Part 4 service image. One uvicorn worker: memory, tickets and in-process counters are per process (see README).
-# Python 3.13: onnxruntime/fastembed have no wheel for newer interpreters yet.
+# Part 4 service image: python 3.13 (onnxruntime/fastembed wheels), user app uid 999, one uvicorn worker.
+# ENV set here: PYTHONDONTWRITEBYTECODE=1 (no .pyc), PYTHONUNBUFFERED=1 (live logs), PIP_NO_CACHE_DIR=1 (smaller image).
+# Service settings (SERVICE_API_KEYS, MODEL_PROFILE, ...) are not baked in: compose.yaml passes them at run time.
 FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -8,12 +9,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Dependencies first so this layer is cached until requirements.txt changes.
+# Dependencies first, so this layer is cached until requirements.txt changes.
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
-# Only what the service reads at runtime. Secrets, raw data (data/raw, data/real), tests and
-# generated artifacts stay out of the image (see .dockerignore).
+# Only what the service reads at runtime; secrets, raw data and tests stay out (see .dockerignore).
 COPY main.py ./
 COPY src ./src
 COPY prompts ./prompts
@@ -22,16 +22,11 @@ COPY results/corpus ./results/corpus
 COPY data/corpus ./data/corpus
 COPY data/corpus_agent ./data/corpus_agent
 
-# Build the retrieval index INTO the image (it is generated and gitignored, so a clean clone has none): chunks,
-# the embedding model (downloaded once, needs network at BUILD time only) and the chunk embeddings cache. Without
-# this every container start would download the model and embed ~2,900 chunks again.
+# Bake the retrieval index and the embedding model into the image (network needed at build time only).
 RUN python main.py --ingest \
  && python -c "from src.agent.tools import default_retriever_factory as f; r = f(); print('index built:', len(r.chunks), 'chunks')"
 
-# Run as an unprivileged user, never root. Same convention as our base images: user and group `app`, uid/gid 999,
-# a system account without a login shell or lastlog entry. The code stays owned by root and is not writable by the
-# service; the only thing `app` must write is /app/data/rag (Part 2's embedder rewrites its cache file next to the
-# index when it meets a new query).
+# Run as the unprivileged user app (uid/gid 999, our base-image convention); only data/rag is writable.
 RUN groupadd -r -g 999 app \
  && useradd -m --no-log-init -r -u 999 -g app app \
  && chown -R app:app /app/data/rag

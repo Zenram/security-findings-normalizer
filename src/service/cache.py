@@ -25,8 +25,7 @@ _TRAILING = re.compile(r"[\s.?!…]+$")
 
 
 def normalize_question(q: str) -> str:
-    """Case, spacing and trailing `? . !` do not change the question. Inner punctuation stays (`C++` is not `C`,
-    `CVE-2021-44228` keeps its dashes): a collision would serve a wrong answer, a miss only costs one call."""
+    """Case, spacing and trailing ? . ! are ignored; inner punctuation stays (C++ is not C)."""
     q = unicodedata.normalize("NFKC", q).casefold()
     return _TRAILING.sub("", " ".join(q.split()))
 
@@ -48,8 +47,7 @@ def memory_hash(block: str) -> str:
 def cacheable(trace: dict) -> bool:
     if trace["stop"] != "answered" or not trace["answer"] or trace["pending_action"]:
         return False
-    # any tool that did not finish cleanly (error, blocked, needs_confirmation, skipped, unknown_outcome...) or any
-    # side-effect tool at all: the answer may be built on a failure, so it must not be replayed
+    # No tool may have failed, been blocked or had a side effect: such an answer must not be replayed.
     return all(c["status"] == "ok" and not c.get("side_effect") for c in trace["tool_calls"])
 
 

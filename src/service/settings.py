@@ -1,5 +1,8 @@
 """Service configuration, read once from the environment (and `.env`, via `src.config`).
 
+Env read here: SERVICE_API_KEYS, MODEL_PROFILE, REDIS_URL, RATE_LIMIT_REQUESTS, RATE_LIMIT_WINDOW_SECONDS,
+DAILY_TOKEN_BUDGET, CACHE_TTL_SECONDS, RETRIEVER, AGENT_MAX_SECONDS (all optional except SERVICE_API_KEYS).
+
 Keys live in the environment only. `SERVICE_API_KEYS` is a comma separated list of `key:team:user`:
 
     SERVICE_API_KEYS=<long random key>:security:anna,<another key>:data:boris

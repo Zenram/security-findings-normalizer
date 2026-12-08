@@ -23,10 +23,7 @@ Emit = Callable[[dict], None]
 
 
 class LockedRetriever:
-    """One retriever shared by all requests. The Part 2 retriever is read-only for ranking, but `Embedder.embed`
-    mutates a shared dict and rewrites a 14 MB cache file for every NEW query (spike 2026-12-08: no corruption seen
-    in one run, but the write is not atomic). One lock around `search` serialises that; a search takes milliseconds
-    when the query is cached and about 0.35 s when it is new, and the model call (seconds) is outside the lock."""
+    """One shared retriever; a lock serialises search because Part 2's embedder rewrites its cache file per new query."""
 
     def __init__(self, inner):
         self._inner = inner

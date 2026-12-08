@@ -17,10 +17,7 @@ _api_key_header = APIKeyHeader(name=API_KEY_HEADER, auto_error=False)   # we ans
 
 
 def get_principal(request: Request, key: str | None = Depends(_api_key_header)) -> Principal:
-    """The caller, decided by the API key. A missing or unknown key is a 401, never a 500.
-
-    The presented key is hashed and compared against EVERY stored digest in constant time, with no early exit,
-    so the response time does not tell an attacker which stored key was closest."""
+    """The caller from the API key; missing or unknown is 401; constant-time compare against every stored digest."""
     unauthorized = HTTPException(status_code=401, detail="missing or invalid API key",
                                  headers={"WWW-Authenticate": "ApiKey"})
     if not key:
@@ -36,6 +33,5 @@ def get_principal(request: Request, key: str | None = Depends(_api_key_header)) 
 
 
 async def get_model(request: Request) -> ChatModel:
-    """The chat model for this request: the sync face of the shared async client (see models.py). `async def` so it
-    runs on the event loop and can capture it. Tests replace it with `app.dependency_overrides[get_model]`."""
+    """The sync face of the shared async client for this request; tests override it."""
     return BridgeChatModel(request.app.state.model_client, asyncio.get_running_loop())

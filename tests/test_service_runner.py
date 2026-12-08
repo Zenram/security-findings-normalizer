@@ -43,8 +43,7 @@ def test_search_is_offered_only_when_a_retriever_exists_and_remember_never():
 
 
 def test_the_retriever_is_shared_and_search_is_serialised():
-    """`Embedder.embed` rewrites a shared cache file for every new query; the lock keeps two searches from doing it
-    at the same time. The lock must not leak: a second wave of searches still works."""
+    """Searches are serialised by the lock, and the lock does not leak."""
     state = {"now": 0, "max": 0}
 
     class Inner:

@@ -25,8 +25,7 @@ def fake_redis_factory(_url: str):
 
 
 def make_app(settings: Settings | None = None, redis_factory=fake_redis_factory, **seams):
-    """`seams`: model_client, retriever, memory (see create_app). Memory defaults to an EMPTY in-memory store so a
-    developer's local memory files can never change a test."""
+    """`seams`: model_client, retriever, memory; memory defaults to an empty store so local files cannot change a test."""
     seams.setdefault("memory", MemoryStore(None))
     return create_app(settings or make_settings(), redis_factory=redis_factory, **seams)
 

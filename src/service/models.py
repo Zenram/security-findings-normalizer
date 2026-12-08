@@ -1,5 +1,7 @@
 """Model clients for the service (hm4_plan D2).
 
+Env used here: GEMINI_API_KEY, GEMINI_MODEL, GEMINI_INPUT_PRICE_PER_1K, GEMINI_OUTPUT_PRICE_PER_1K, OLLAMA_HOST, OLLAMA_MODEL.
+
 The Part 3 agent loop is synchronous and stays unchanged (it produced the Part 3 numbers). Its model call goes
 through `BridgeChatModel`, a plain sync `ChatModel` that hands each call to an ASYNC client living on the main
 event loop (created once in `lifespan`). The loop therefore runs in a worker thread and never blocks the event
@@ -29,8 +31,7 @@ BRIDGE_GRACE_SECONDS = 5.0              # extra time the bridge waits beyond the
 
 
 class AsyncOpenAICompatClient:
-    """OpenAI-compatible chat client (Gemini's /v1beta/openai endpoint, or Ollama's /v1), async.
-    Mirrors `OpenAICompatChatModel.chat` in src/agent/llm.py: same request, same error kinds, same token accounting."""
+    """Async OpenAI-compatible client (Gemini, Ollama); same request, error kinds and token accounting as src/agent/llm.py."""
 
     def __init__(self, model: str, base_url: str, api_key: str, *, name: str,
                  price_in_per_1k: float | None, price_out_per_1k: float | None, temperature: float = 0.0,
@@ -82,9 +83,7 @@ class AsyncOpenAICompatClient:
 
 
 class FakeAsyncClient:
-    """Deterministic async model for offline tests and the clean-clone smoke check (`MODEL_PROFILE=fake`).
-    It never calls a network and never calls a tool, so it only proves that the wiring works. It is NOT a quality
-    baseline: nothing measured with it says anything about the real models. `delay` simulates the network wait."""
+    """Deterministic offline model (MODEL_PROFILE=fake) that proves wiring only; `delay` simulates the network wait."""
 
     name = "fake:service-smoke"
     price_in_per_1k = 0.0

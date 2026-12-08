@@ -52,9 +52,7 @@ def anyio_backend():
 
 @pytest.mark.anyio
 async def test_concurrent_requests_overlap_instead_of_queueing():
-    """The graded 'sync SDK inside async def' mistake: tests are green but the server serves one request at a time.
-    8 requests that each wait 0.4 s for the 'provider' must finish in about 0.4 s, not 8 x 0.4 s, and the event loop
-    must keep answering while they wait."""
+    """8 requests waiting 0.4 s each finish in < 1.6 s and the event loop stays responsive."""
     client = FakeAsyncClient(delay=0.4)
     app = make_app(model_client=client)
     async with app.router.lifespan_context(app):

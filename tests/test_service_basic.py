@@ -217,8 +217,7 @@ def test_app_without_keys_refuses_to_start(monkeypatch):
 
 
 def test_production_redis_client_decodes_responses():
-    """Found by the first run against a real Redis: without this flag HGETALL returns bytes, every job lookup missed and
-    every job was a 404, while all fakeredis tests (built with decode_responses=True) were green."""
+    """Without decode_responses=True every job lookup was a 404 on real Redis (fakeredis tests hid it)."""
     from src.service.app import default_redis_factory
     client = default_redis_factory("redis://localhost:6379/0")
     assert client.connection_pool.connection_kwargs["decode_responses"] is True

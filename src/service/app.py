@@ -47,15 +47,12 @@ RETRY_AFTER_PROVIDER = 30     # seconds: what a client should wait when the mode
 
 
 def default_redis_factory(url: str):
-    """The production client. `decode_responses=True`: every helper (jobs, cache, limits) works with str. Tests use
-    fakeredis built the same way, and a test pins this flag (the first compose run found the bug: bytes keys made
-    every job a 404)."""
+    """The production Redis client; decode_responses=True because every helper expects str (a test pins it)."""
     return aioredis.from_url(url, decode_responses=True)
 
 
 def _data_fingerprint(store: FindingsStore) -> str:
-    """What the answers are built from: the findings snapshot and the corpus manifests. A change in any of them
-    must not be answered from the cache."""
+    """Hash of what answers are built from (findings snapshot, corpus manifests); part of the cache key."""
     h = hashlib.sha256(store.snapshot_hash.encode())
     for rel in ("data/rag/ingest_manifest.json", "data/corpus_agent/manifest.json"):
         path = REPO_ROOT / rel
@@ -191,10 +188,7 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
     @app.post("/ask/stream")
     async def ask_stream(body: AskRequest, request: Request, principal: Principal = Depends(get_principal),
                          model: ChatModel = Depends(get_model)):
-        """Server-sent events: `start`, then `stage` events (cache, model, tool, guard) as they happen, then
-        `answer` and `done`. TTFT definition (REPORT): time to the first event (`start`, sent immediately) is NOT
-        time to the first answer token; the final answer arrives as one event after the agent finished.
-        Checks that can fail (401, 422, 429, 503) happen BEFORE the stream starts, so they keep their real status."""
+        """SSE: start, stage events, answer, done; 401/422/429/503 keep their status because checks run before the stream."""
         state = request.app.state
         await admit(state, principal)
         trace_id = uuid.uuid4().hex

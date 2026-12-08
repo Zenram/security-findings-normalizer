@@ -1,5 +1,5 @@
-# Part 4 CI: offline tests on EVERY push and pull request, on a clean checkout (no .env, no generated corpus,
-# no keys, no network to a model). The paid live runs are never part of this workflow.
+# Part 4 CI: offline tests on every push and PR, clean checkout, no model key; paid runs are never part of it.
+# Env: SERVICE_API_KEYS and MODEL_PROFILE are set (test values) in the compose-smoke job only.
 name: ci
 
 on:
@@ -30,12 +30,11 @@ jobs:
         run: python -m pytest -q
 
   compose-smoke:
-    # Proves the committed Dockerfile and compose.yaml start on a clean checkout and answer through the fake model.
+    # Proves the Dockerfile and compose.yaml start on a clean checkout and answer through the fake model.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      # Job level on purpose: compose.yaml requires SERVICE_API_KEYS for EVERY compose command, including `down`.
-      # A throwaway test value, not a secret: it only exists inside this job.
+      # Job level on purpose (compose needs the key for every command, `down` included); a throwaway test value.
       SERVICE_API_KEYS: ci-smoke-key-0000000000:security:ci
       MODEL_PROFILE: fake
     steps:

@@ -175,8 +175,7 @@ def test_when_redis_is_down_the_service_answers_503_instead_of_running_unmetered
 
 @pytest.mark.anyio
 async def test_incr_and_expire_run_inside_one_transaction():
-    """A crash between INCR and EXPIRE would leave a counter that never expires. Atomicity of two separate commands
-    cannot be observed from the outside, so assert how the commands are sent: one MULTI/EXEC pipeline."""
+    """INCR and EXPIRE must go in one MULTI/EXEC pipeline (atomicity is not observable from outside)."""
     r = fakeredis.FakeAsyncRedis(decode_responses=True)
     seen = []
     real = r.pipeline
