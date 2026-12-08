@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import threading
+import time
 from typing import Callable
 
 from src.agent.executor import Block
@@ -71,15 +72,35 @@ def _with_events(toolbox: dict, emit: Emit) -> dict:
     return wrapped
 
 
-def run_agent_sync(state, principal: Principal, model: ChatModel, question: str, emit: Emit | None = None) -> dict:
-    """Blocking. Call it with `asyncio.to_thread`."""
+def run_agent_sync(state, principal: Principal, model: ChatModel, question: str, emit: Emit | None = None, *,
+                   faults=None, limits=None) -> dict:
+    """Blocking. Call it with `asyncio.to_thread`. `faults` and `limits` are for the eval runner (per-task values)."""
     names = [n for n in API_TOOLS if n != "search_corpus" or state.retriever is not None]
     retriever = state.retriever
+    t0 = time.perf_counter()
     with build_session(principal.team, store=state.store,
                        retriever_factory=(lambda: retriever) if retriever is not None else None,
                        names=names, guard=_EventGuard(emit), warm=False, user_id=principal.user,
-                       memory=state.memory, limits=state.limits,
+                       memory=state.memory, limits=limits or state.limits, faults=faults,
                        system_version=state.system_version, tools_version=state.tools_version) as session:
+        setup_ms = (time.perf_counter() - t0) * 1000
         if emit is not None:
             session.toolbox = _with_events(session.toolbox, emit)
-        return session.ask(model, question)
+        trace = session.ask(model, question)
+    trace["service_setup_ms"] = round(setup_ms, 1)
+    return trace
+
+
+def stage_timings(trace: dict, cache_ms: float = 0.0) -> dict[str, float]:
+    """Where one request's time went, in ms, from the agent trace (no new measurement, just a regrouping).
+
+    cache = key + Redis lookup (a miss); setup = building the session; model = summed model-call latency;
+    retrieval = `search_corpus` calls (the query embedding runs inside it); tools = the other tool calls;
+    other = the rest of the agent loop (critic, guard, bridge hops between threads, JSON).
+    """
+    model_ms = sum(s.get("latency", 0.0) for s in trace["steps"]) * 1000
+    retrieval_ms = sum(c.get("ms", 0) for c in trace["tool_calls"] if c["name"] == "search_corpus")
+    tools_ms = sum(c.get("ms", 0) for c in trace["tool_calls"] if c["name"] != "search_corpus")
+    other_ms = max(0.0, trace["seconds"] * 1000 - model_ms - retrieval_ms - tools_ms)
+    return {"cache": round(cache_ms, 1), "setup": trace.get("service_setup_ms", 0.0), "model": round(model_ms, 1),
+            "retrieval": round(retrieval_ms, 1), "tools": round(tools_ms, 1), "other": round(other_ms, 1)}
