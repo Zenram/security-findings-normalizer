@@ -17,6 +17,8 @@ page; add a line every time a coding agent gets something wrong (and log it in
 - Run offline: `MODEL_PROFILE=fake SERVICE_API_KEYS=<16+ chars>:security:me uvicorn --factory src.service.app:create_app`; stack: `docker compose up --build` (needs `.env`, see `.env.example`).
 - Identity (team, user) comes from the API key table `SERVICE_API_KEYS`, never from the request body (`extra=forbid`). No side effect runs through the API: a ticket comes back as `pending_action`.
 - The agent loop is sync: it runs in a worker thread (`asyncio.to_thread`), never on the event loop. Tests use `tests/service_helpers.py` (fakeredis + fake model) and `app.dependency_overrides[get_model]`.
+- zsh: `KEY=$VAR:team:user` treats `:t`/`:s` as history modifiers and silently mangles the value; write `${VAR}:team:user`. Every `docker compose` command, even `exec`/`logs`, needs `SERVICE_API_KEYS` in the environment.
+- Benchmark: `python3 -m bench.run_bench` (clears only `ans:*` keys, once per pass) then `python3 -m bench.report <tag>`. API eval gate: `python3 -m evals.api.run_gate --list|--model gemini` (PAID). Some Part 3 tasks cannot pass through the API by design: check `--list` before calling a result a regression.
 - macOS `sed -i` needs a suffix argument (`sed -i ''`); a wrong call silently changes nothing. Edit files with the edit tools or Python, and check a mutation test really mutated.
 
 ## Structure (Part 3)
