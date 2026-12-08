@@ -1,0 +1,129 @@
+"""Service configuration, read once from the environment (and `.env`, via `src.config`).
+
+Env read here: SERVICE_API_KEYS, MODEL_PROFILE, REDIS_URL, RATE_LIMIT_REQUESTS, RATE_LIMIT_WINDOW_SECONDS,
+DAILY_TOKEN_BUDGET, CACHE_TTL_SECONDS, RETRIEVER, AGENT_MAX_SECONDS (all optional except SERVICE_API_KEYS).
+
+Keys live in the environment only. `SERVICE_API_KEYS` is a comma separated list of `key:team:user`:
+
+    SERVICE_API_KEYS=<long random key>:security:anna,<another key>:data:boris
+
+The caller's team and user come from this table, NEVER from the request body (Part 3 rule: identity is
+supplied by the host). The table is parsed at startup and the app refuses to start on a bad value, so a typo
+cannot turn into "everybody is accepted" or "everybody is security".
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+from dataclasses import dataclass, field, replace
+
+import src.config  # noqa: F401  (side effect: loads .env)
+from src.agent.config import Limits
+from src.mcp_server.models import CALLERS
+
+MIN_KEY_CHARS = 16                          # a short key is guessable; refuse it at startup
+USER_RE = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")   # the user id later names a memory file: no path characters
+PROFILE_GEMINI, PROFILE_OLLAMA, PROFILE_FAKE = "gemini", "ollama", "fake"
+PROFILES = (PROFILE_GEMINI, PROFILE_OLLAMA, PROFILE_FAKE)
+
+
+class SettingsError(ValueError):
+    """The configuration is wrong. Raised at startup, never while serving a request."""
+
+
+@dataclass(frozen=True)
+class Principal:
+    """Who is calling, as decided by the API key."""
+    key_id: str       # first 8 hex chars of sha256(key): safe to log, used as the rate limit / budget key
+    team: str         # access scope for the findings tools (security | data | dev | devops)
+    user: str         # whose long-term memory (later steps)
+
+
+def key_digest(key: str) -> bytes:
+    return hashlib.sha256(key.encode("utf-8")).digest()
+
+
+def parse_api_keys(raw: str) -> dict[bytes, Principal]:
+    """`key:team:user,...` -> {sha256(key): Principal}. The key itself is not kept in memory after this."""
+    table: dict[bytes, Principal] = {}
+    for item in (p.strip() for p in raw.split(",")):
+        if not item:
+            continue
+        parts = item.split(":")
+        if len(parts) != 3:
+            raise SettingsError("SERVICE_API_KEYS: every entry must look like key:team:user")
+        key, team, user = (p.strip() for p in parts)
+        if len(key) < MIN_KEY_CHARS:
+            raise SettingsError(f"SERVICE_API_KEYS: a key is shorter than {MIN_KEY_CHARS} characters")
+        if team not in CALLERS:
+            raise SettingsError(f"SERVICE_API_KEYS: unknown team {team!r}; expected one of {sorted(CALLERS)}")
+        if not USER_RE.match(user):
+            raise SettingsError("SERVICE_API_KEYS: user must be 1-40 characters of letters, digits, _ . -")
+        digest = key_digest(key)
+        if digest in table:
+            raise SettingsError("SERVICE_API_KEYS: the same key appears twice")
+        table[digest] = Principal(key_id=digest.hex()[:8], team=team, user=user)
+    if not table:
+        raise SettingsError("SERVICE_API_KEYS is empty: the service has no way to authenticate anybody")
+    return table
+
+
+OLLAMA_MAX_SECONDS = 300.0       # a local 8B model on CPU needs minutes per request (measured 2026-12-08: > 60 s)
+
+
+def _num(name: str, default, cast):
+    raw = os.environ.get(name)
+    if raw in (None, ""):
+        return default
+    try:
+        return cast(raw)
+    except ValueError as e:
+        raise SettingsError(f"{name}={raw!r} is not a valid {cast.__name__}") from e
+
+
+@dataclass(frozen=True)
+class Settings:
+    api_keys: dict[bytes, Principal] = field(repr=False)     # repr=False: never print the table
+    model_profile: str = PROFILE_GEMINI
+    redis_url: str = "redis://localhost:6379/0"
+    rate_limit_requests: int = 20           # per API key, per window
+    rate_limit_window_seconds: int = 60
+    daily_token_budget: int = 2_000_000     # per API key per UTC day; ~170 requests at Part 3's 11.5k tokens each
+    cache_ttl_seconds: int = 3600
+    retriever: bool | None = None           # None = on for real profiles, off for `fake`
+
+    @classmethod
+    def from_env(cls) -> "Settings":
+        flag = (os.environ.get("RETRIEVER") or "").strip().lower()
+        if flag not in ("", "on", "off"):
+            raise SettingsError("RETRIEVER must be on or off")
+        return cls(
+            api_keys=parse_api_keys(os.environ.get("SERVICE_API_KEYS", "")),
+            model_profile=(os.environ.get("MODEL_PROFILE") or PROFILE_GEMINI).strip().lower(),
+            redis_url=os.environ.get("REDIS_URL") or "redis://localhost:6379/0",
+            rate_limit_requests=_num("RATE_LIMIT_REQUESTS", 20, int),
+            rate_limit_window_seconds=_num("RATE_LIMIT_WINDOW_SECONDS", 60, int),
+            daily_token_budget=_num("DAILY_TOKEN_BUDGET", 2_000_000, int),
+            cache_ttl_seconds=_num("CACHE_TTL_SECONDS", 3600, int),
+            retriever=None if flag == "" else flag == "on",
+        )
+
+    def __post_init__(self) -> None:
+        if self.model_profile not in PROFILES:
+            raise SettingsError(f"MODEL_PROFILE={self.model_profile!r}; expected one of {PROFILES}")
+        for name in ("rate_limit_requests", "rate_limit_window_seconds", "daily_token_budget", "cache_ttl_seconds"):
+            if getattr(self, name) < 1:
+                raise SettingsError(f"{name} must be >= 1")
+
+    @property
+    def use_retriever(self) -> bool:
+        return self.retriever if self.retriever is not None else self.model_profile != PROFILE_FAKE
+
+    def agent_limits(self) -> Limits:
+        """The Part 3 execution limits. Ollama gets a longer wall clock (unless AGENT_MAX_SECONDS is set)."""
+        limits = Limits.from_env()
+        if self.model_profile == PROFILE_OLLAMA and not os.environ.get("AGENT_MAX_SECONDS"):
+            limits = replace(limits, max_seconds=OLLAMA_MAX_SECONDS)
+        return limits

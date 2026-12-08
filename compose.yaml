@@ -1,0 +1,49 @@
+# Part 4: api + redis. ONE api container and ONE uvicorn worker (do not scale replicas).
+# Run: cp .env.example .env, set SERVICE_API_KEYS, then `docker compose up --build` (MODEL_PROFILE=fake needs no model key).
+# Env read from .env or the shell: SERVICE_API_KEYS (required), MODEL_PROFILE, GEMINI_API_KEY, GEMINI_MODEL,
+# GEMINI_INPUT_PRICE_PER_1K, GEMINI_OUTPUT_PRICE_PER_1K, OLLAMA_HOST_FROM_CONTAINER, OLLAMA_MODEL,
+# RATE_LIMIT_REQUESTS, RATE_LIMIT_WINDOW_SECONDS, DAILY_TOKEN_BUDGET, CACHE_TTL_SECONDS, RETRIEVER (see .env.example).
+services:
+  api:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"          # localhost only; put a TLS reverse proxy in front before exposing it
+    environment:
+      SERVICE_API_KEYS: ${SERVICE_API_KEYS:?set SERVICE_API_KEYS in .env (see .env.example)}
+      MODEL_PROFILE: ${MODEL_PROFILE:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash}
+      # USD per 1K tokens; unset = cost unknown (never guessed).
+      GEMINI_INPUT_PRICE_PER_1K: ${GEMINI_INPUT_PRICE_PER_1K:-}
+      GEMINI_OUTPUT_PRICE_PER_1K: ${GEMINI_OUTPUT_PRICE_PER_1K:-}
+      # Ollama runs on the host, not in compose; the container reaches it via host.docker.internal.
+      OLLAMA_HOST: ${OLLAMA_HOST_FROM_CONTAINER:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
+      REDIS_URL: redis://redis:6379/0
+      RATE_LIMIT_REQUESTS: ${RATE_LIMIT_REQUESTS:-20}
+      RATE_LIMIT_WINDOW_SECONDS: ${RATE_LIMIT_WINDOW_SECONDS:-60}
+      DAILY_TOKEN_BUDGET: ${DAILY_TOKEN_BUDGET:-2000000}
+      CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-3600}
+      RETRIEVER: ${RETRIEVER:-}
+    # Hardening: non-root (the image sets USER app), no capabilities, no privilege gain.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"      # Linux; Docker Desktop already provides the name
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    user: redis                      # runs as redis from the start (no root-then-drop)
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Port not published: only the api container reaches it; no auth, so never publish it.
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
