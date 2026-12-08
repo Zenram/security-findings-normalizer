@@ -5,7 +5,7 @@ client, the read-only findings store, the (locked) retriever and the read-only m
 `Session` (own toolbox, guard, limits), run in a worker thread because the Part 3 agent loop is synchronous and
 must not run on the event loop.
 
-Order of checks for /ask:  key (401) -> body (422) -> agent.
+Order of checks for /ask:  key (401) -> body (422) -> cache -> agent -> the answer is cached if it is clean.
 
 Run:  uvicorn --factory src.service.app:create_app --host 0.0.0.0 --port 8000     (ONE worker: see README)
 """
@@ -13,7 +13,9 @@ Run:  uvicorn --factory src.service.app:create_app --host 0.0.0.0 --port 8000   
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
+import time
 import uuid
 from contextlib import asynccontextmanager
 from typing import Callable
@@ -22,10 +24,13 @@ import redis.asyncio as aioredis
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from src.agent.config import today
 from src.agent.llm import ChatModel
 from src.agent.memory import MEMORY_DIR, MemoryStore
 from src.agent.runtime import DEFAULT_SYSTEM_VERSION, DEFAULT_TOOLS_VERSION
+from src.config import REPO_ROOT
 from src.mcp_server.store import FindingsStore
+from src.service import cache as answer_cache
 from src.service.deps import get_model, get_principal
 from src.service.models import build_client
 from src.service.runner import LockedRetriever, run_agent_sync
@@ -41,6 +46,16 @@ def default_redis_factory(url: str):
     fakeredis built the same way, and a test pins this flag (the first compose run found the bug: bytes keys made
     every job a 404)."""
     return aioredis.from_url(url, decode_responses=True)
+
+
+def _data_fingerprint(store: FindingsStore) -> str:
+    """What the answers are built from: the findings snapshot and the corpus manifests. A change in any of them
+    must not be answered from the cache."""
+    h = hashlib.sha256(store.snapshot_hash.encode())
+    for rel in ("data/rag/ingest_manifest.json", "data/corpus_agent/manifest.json"):
+        path = REPO_ROOT / rel
+        h.update(path.read_bytes() if path.exists() else b"-")
+    return h.hexdigest()[:16]
 
 
 def _build_retriever(settings: Settings):
@@ -65,6 +80,7 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
         st.model_client = model_client or build_client(cfg)
         st.store = FindingsStore()                                   # read-only snapshot, shared
         st.memory = memory if memory is not None else MemoryStore(MEMORY_DIR)   # read-only over the API
+        st.data_fingerprint = _data_fingerprint(st.store)
         if retriever is not None:
             st.retriever = retriever
         elif cfg.use_retriever:
@@ -95,13 +111,29 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
 
     # ------------------------------------------------------------------ shared steps
 
+    async def key_for(state, principal: Principal, model: ChatModel, question: str) -> str:
+        block = await asyncio.to_thread(state.memory.block, principal.user)
+        return answer_cache.cache_key(
+            question=question, model=model.name, system_version=state.system_version,
+            tools_version=state.tools_version, team=principal.team,
+            memory_hash=answer_cache.memory_hash(block), data_fingerprint=state.data_fingerprint, today=today())
+
     async def answer(state, principal: Principal, model: ChatModel, question: str, trace_id: str) -> AskResponse:
-        """Agent -> response. Raises 503 when the provider failed."""
+        """Cache -> agent -> cache store. Raises 503 when the provider failed."""
+        key = await key_for(state, principal, model, question)
+        t0 = time.perf_counter()
+        hit = await answer_cache.get(state.redis, key)
+        if hit:
+            return AskResponse(trace_id=trace_id, cache="hit", tokens_in=0, tokens_out=0, usd=0.0,
+                               seconds=round(time.perf_counter() - t0, 4), partial=None, pending_action=None,
+                               **hit)
         trace = await asyncio.to_thread(run_agent_sync, state, principal, model, question)
         resp = _to_response(trace_id, trace)
         if trace["stop"] == "model_error":
             raise HTTPException(503, "the model provider is unavailable; retry later",
                                 headers={"Retry-After": str(RETRY_AFTER_PROVIDER)})
+        if answer_cache.cacheable(trace):
+            await answer_cache.put(state.redis, key, resp, state.settings.cache_ttl_seconds)
         return resp
 
     # ------------------------------------------------------------------ /ask

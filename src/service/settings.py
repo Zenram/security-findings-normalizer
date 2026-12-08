@@ -70,11 +70,22 @@ def parse_api_keys(raw: str) -> dict[bytes, Principal]:
 OLLAMA_MAX_SECONDS = 300.0       # a local 8B model on CPU needs minutes per request (measured 2026-12-08: > 60 s)
 
 
+def _num(name: str, default, cast):
+    raw = os.environ.get(name)
+    if raw in (None, ""):
+        return default
+    try:
+        return cast(raw)
+    except ValueError as e:
+        raise SettingsError(f"{name}={raw!r} is not a valid {cast.__name__}") from e
+
+
 @dataclass(frozen=True)
 class Settings:
     api_keys: dict[bytes, Principal] = field(repr=False)     # repr=False: never print the table
     model_profile: str = PROFILE_GEMINI
     redis_url: str = "redis://localhost:6379/0"
+    cache_ttl_seconds: int = 3600
     retriever: bool | None = None           # None = on for real profiles, off for `fake`
 
     @classmethod
@@ -86,12 +97,16 @@ class Settings:
             api_keys=parse_api_keys(os.environ.get("SERVICE_API_KEYS", "")),
             model_profile=(os.environ.get("MODEL_PROFILE") or PROFILE_GEMINI).strip().lower(),
             redis_url=os.environ.get("REDIS_URL") or "redis://localhost:6379/0",
+            cache_ttl_seconds=_num("CACHE_TTL_SECONDS", 3600, int),
             retriever=None if flag == "" else flag == "on",
         )
 
     def __post_init__(self) -> None:
         if self.model_profile not in PROFILES:
             raise SettingsError(f"MODEL_PROFILE={self.model_profile!r}; expected one of {PROFILES}")
+        for name in ("cache_ttl_seconds",):
+            if getattr(self, name) < 1:
+                raise SettingsError(f"{name} must be >= 1")
 
     @property
     def use_retriever(self) -> bool:

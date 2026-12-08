@@ -40,6 +40,7 @@ class AskResponse(BaseModel):
     seconds: float
     steps: int
     tools_used: list[ToolUse]
+    cache: str = "miss"                 # hit | miss. A hit costs no tokens and no model call.
 
 
 class HealthResponse(BaseModel):
