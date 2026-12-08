@@ -18,6 +18,7 @@ import asyncio
 import concurrent.futures
 import threading
 import time
+from typing import Callable
 
 import src.config as cfg
 from src.agent.llm import GEMINI_BASE_URL, ChatModel, ModelCallError, Reply, ToolCall, _float_env, _token_usage
@@ -110,15 +111,23 @@ class FakeAsyncClient:
 class BridgeChatModel(ChatModel):
     """The sync `ChatModel` the unchanged agent loop uses inside the worker thread. One per request."""
 
-    def __init__(self, client, loop: asyncio.AbstractEventLoop):
+    def __init__(self, client, loop: asyncio.AbstractEventLoop, *, cancelled: threading.Event | None = None,
+                 on_call: Callable[[dict], None] | None = None):
         self.client, self.loop = client, loop
         self.name = client.name
         self.price_in_per_1k, self.price_out_per_1k = client.price_in_per_1k, client.price_out_per_1k
+        self.cancelled = cancelled or threading.Event()
+        self.on_call = on_call                      # progress hook (SSE stage events); called in the worker thread
 
     def chat(self, messages, tools=None, timeout=None) -> Reply:
         if threading.current_thread() is threading.main_thread():
             raise RuntimeError("BridgeChatModel.chat must run in a worker thread, not on the event loop")
+        if self.cancelled.is_set():                 # the client went away: stop spending money
+            raise ModelCallError("cancelled", "the client disconnected")
         wait = (timeout or self.client.default_timeout) + BRIDGE_GRACE_SECONDS
+        if self.on_call:
+            self.on_call({"stage": "model", "status": "start"})
+        t0 = time.perf_counter()
         try:
             fut = asyncio.run_coroutine_threadsafe(self.client.chat(messages, tools, timeout), self.loop)
         except RuntimeError as e:                   # the loop is closed: the service is shutting down
@@ -130,6 +139,9 @@ class BridgeChatModel(ChatModel):
             raise ModelCallError("timeout", f"no reply within {wait:.0f} s") from e
         except concurrent.futures.CancelledError as e:
             raise ModelCallError("unavailable", "the call was cancelled (shutdown)") from e
+        if self.on_call:
+            self.on_call({"stage": "model", "status": "end", "ms": round((time.perf_counter() - t0) * 1000),
+                          "tool_calls": len(reply.tool_calls)})
         return reply
 
 

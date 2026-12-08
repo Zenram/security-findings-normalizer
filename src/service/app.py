@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
+import threading
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -22,7 +24,7 @@ from typing import Callable
 
 import redis.asyncio as aioredis
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from src.agent.config import today
 from src.agent.llm import ChatModel
@@ -33,7 +35,7 @@ from src.mcp_server.store import FindingsStore
 from src.service import cache as answer_cache
 from src.service import ratelimit
 from src.service.deps import get_model, get_principal
-from src.service.models import build_client
+from src.service.models import BridgeChatModel, build_client
 from src.service.ratelimit import StoreUnavailable
 from src.service.runner import LockedRetriever, run_agent_sync
 from src.service.schemas import (AskRequest, AskResponse, HealthResponse, ToolUse)
@@ -137,16 +139,21 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
             tools_version=state.tools_version, team=principal.team,
             memory_hash=answer_cache.memory_hash(block), data_fingerprint=state.data_fingerprint, today=today())
 
-    async def answer(state, principal: Principal, model: ChatModel, question: str, trace_id: str) -> AskResponse:
+    async def answer(state, principal: Principal, model: ChatModel, question: str, trace_id: str, *,
+                     emit=None, cache_key: str | None = None) -> AskResponse:
         """Cache -> agent -> budget -> cache store. Raises 503 when the provider failed."""
-        key = await key_for(state, principal, model, question)
+        key = cache_key or await key_for(state, principal, model, question)
         t0 = time.perf_counter()
         hit = await answer_cache.get(state.redis, key)
         if hit:
+            if emit:
+                emit({"stage": "cache", "status": "hit"})
             return AskResponse(trace_id=trace_id, cache="hit", tokens_in=0, tokens_out=0, usd=0.0,
                                seconds=round(time.perf_counter() - t0, 4), partial=None, pending_action=None,
                                **hit)
-        trace = await asyncio.to_thread(run_agent_sync, state, principal, model, question)
+        if isinstance(model, BridgeChatModel) and emit:
+            model.on_call = emit
+        trace = await asyncio.to_thread(run_agent_sync, state, principal, model, question, emit)
         resp = _to_response(trace_id, trace)
         if trace["stop"] == "model_error":
             raise HTTPException(503, "the model provider is unavailable; retry later",
@@ -171,7 +178,67 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
         await admit(state, principal)
         return await answer(state, principal, model, body.question, uuid.uuid4().hex)
 
+    # ------------------------------------------------------------------ /ask/stream (SSE)
+
+    @app.post("/ask/stream")
+    async def ask_stream(body: AskRequest, request: Request, principal: Principal = Depends(get_principal),
+                         model: ChatModel = Depends(get_model)):
+        """Server-sent events: `start`, then `stage` events (cache, model, tool, guard) as they happen, then
+        `answer` and `done`. TTFT definition (REPORT): time to the first event (`start`, sent immediately) is NOT
+        time to the first answer token; the final answer arrives as one event after the agent finished.
+        Checks that can fail (401, 422, 429, 503) happen BEFORE the stream starts, so they keep their real status."""
+        state = request.app.state
+        await admit(state, principal)
+        trace_id = uuid.uuid4().hex
+        key = await key_for(state, principal, model, body.question)
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue = asyncio.Queue()
+        cancelled = threading.Event()
+        if isinstance(model, BridgeChatModel):
+            model.cancelled = cancelled
+
+        def emit(ev: dict) -> None:                       # called from the worker thread and from the loop
+            try:
+                loop.call_soon_threadsafe(queue.put_nowait, ev)
+            except RuntimeError:                          # loop already closed (shutdown)
+                pass
+
+        async def events():
+            yield _sse("start", {"trace_id": trace_id})
+            task = asyncio.create_task(answer(state, principal, model, body.question, trace_id, emit=emit,
+                                              cache_key=key))
+            task.add_done_callback(lambda _t: emit({"stage": "__end__"}))
+            finished = False
+            try:
+                while True:
+                    ev = await queue.get()
+                    if ev.get("stage") == "__end__":
+                        break
+                    yield _sse("stage", ev)
+                try:
+                    resp = task.result()
+                    yield _sse("answer", json.loads(resp.model_dump_json()))
+                except HTTPException as e:
+                    yield _sse("error", {"status": e.status_code, "detail": e.detail,
+                                         "retry_after": (e.headers or {}).get("Retry-After")})
+                except Exception as e:
+                    log.exception("stream failed")
+                    yield _sse("error", {"status": 500, "detail": "internal error"})
+                yield _sse("done", {"trace_id": trace_id})
+                finished = True
+            finally:
+                if not finished:                          # client went away: stop paying for model calls
+                    cancelled.set()
+                    task.cancel()
+
+        return StreamingResponse(events(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
     return app
+
+
+def _sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
 def _to_response(trace_id: str, trace: dict) -> AskResponse:
