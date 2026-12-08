@@ -5,7 +5,7 @@ client, the read-only findings store, the (locked) retriever and the read-only m
 `Session` (own toolbox, guard, limits), run in a worker thread because the Part 3 agent loop is synchronous and
 must not run on the event loop.
 
-Order of checks for /ask:  key (401) -> body (422) -> cache -> agent -> the answer is cached if it is clean.
+Order of checks for /ask:  key (401) -> body (422) -> rate limit (429) -> daily budget (429) -> cache -> agent -> usage is added to the budget -> the answer is cached if it is clean.
 
 Run:  uvicorn --factory src.service.app:create_app --host 0.0.0.0 --port 8000     (ONE worker: see README)
 """
@@ -31,8 +31,10 @@ from src.agent.runtime import DEFAULT_SYSTEM_VERSION, DEFAULT_TOOLS_VERSION
 from src.config import REPO_ROOT
 from src.mcp_server.store import FindingsStore
 from src.service import cache as answer_cache
+from src.service import ratelimit
 from src.service.deps import get_model, get_principal
 from src.service.models import build_client
+from src.service.ratelimit import StoreUnavailable
 from src.service.runner import LockedRetriever, run_agent_sync
 from src.service.schemas import (AskRequest, AskResponse, HealthResponse, ToolUse)
 from src.service.settings import Principal, Settings, SettingsError
@@ -111,6 +113,23 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
 
     # ------------------------------------------------------------------ shared steps
 
+    async def admit(state, principal: Principal) -> None:
+        """Rate limit, then daily budget. Raises 429 (with Retry-After) or 503 when Redis is unreachable."""
+        cfg = state.settings
+        try:
+            d = await ratelimit.check_rate(state.redis, principal.key_id, cfg.rate_limit_requests,
+                                           cfg.rate_limit_window_seconds)
+            if not d.allowed:
+                raise HTTPException(429, "rate limit exceeded", headers={"Retry-After": str(d.retry_after)})
+            d = await ratelimit.check_budget(state.redis, principal.key_id, cfg.daily_token_budget)
+            if not d.allowed:
+                raise HTTPException(429, "daily token budget for this API key is used up",
+                                    headers={"Retry-After": str(d.retry_after)})
+        except StoreUnavailable as e:
+            log.error("rate limit store unavailable: %s", type(e.__cause__ or e).__name__)
+            raise HTTPException(503, "the service cannot meter usage right now; retry later",
+                                headers={"Retry-After": "10"}) from e
+
     async def key_for(state, principal: Principal, model: ChatModel, question: str) -> str:
         block = await asyncio.to_thread(state.memory.block, principal.user)
         return answer_cache.cache_key(
@@ -119,7 +138,7 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
             memory_hash=answer_cache.memory_hash(block), data_fingerprint=state.data_fingerprint, today=today())
 
     async def answer(state, principal: Principal, model: ChatModel, question: str, trace_id: str) -> AskResponse:
-        """Cache -> agent -> cache store. Raises 503 when the provider failed."""
+        """Cache -> agent -> budget -> cache store. Raises 503 when the provider failed."""
         key = await key_for(state, principal, model, question)
         t0 = time.perf_counter()
         hit = await answer_cache.get(state.redis, key)
@@ -132,9 +151,16 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
         if trace["stop"] == "model_error":
             raise HTTPException(503, "the model provider is unavailable; retry later",
                                 headers={"Retry-After": str(RETRY_AFTER_PROVIDER)})
+        await _charge(state, principal, resp)
         if answer_cache.cacheable(trace):
             await answer_cache.put(state.redis, key, resp, state.settings.cache_ttl_seconds)
         return resp
+
+    async def _charge(state, principal: Principal, resp: AskResponse) -> None:
+        try:
+            await ratelimit.add_usage(state.redis, principal.key_id, resp.tokens_in + resp.tokens_out)
+        except StoreUnavailable:
+            log.error("could not record token usage for key %s", principal.key_id)   # the answer is already paid for
 
     # ------------------------------------------------------------------ /ask
 
@@ -142,6 +168,7 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
     async def ask(body: AskRequest, request: Request, principal: Principal = Depends(get_principal),
                   model: ChatModel = Depends(get_model)):
         state = request.app.state
+        await admit(state, principal)
         return await answer(state, principal, model, body.question, uuid.uuid4().hex)
 
     return app

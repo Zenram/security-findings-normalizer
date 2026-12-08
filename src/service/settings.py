@@ -85,6 +85,9 @@ class Settings:
     api_keys: dict[bytes, Principal] = field(repr=False)     # repr=False: never print the table
     model_profile: str = PROFILE_GEMINI
     redis_url: str = "redis://localhost:6379/0"
+    rate_limit_requests: int = 20           # per API key, per window
+    rate_limit_window_seconds: int = 60
+    daily_token_budget: int = 2_000_000     # per API key per UTC day; ~170 requests at Part 3's 11.5k tokens each
     cache_ttl_seconds: int = 3600
     retriever: bool | None = None           # None = on for real profiles, off for `fake`
 
@@ -97,6 +100,9 @@ class Settings:
             api_keys=parse_api_keys(os.environ.get("SERVICE_API_KEYS", "")),
             model_profile=(os.environ.get("MODEL_PROFILE") or PROFILE_GEMINI).strip().lower(),
             redis_url=os.environ.get("REDIS_URL") or "redis://localhost:6379/0",
+            rate_limit_requests=_num("RATE_LIMIT_REQUESTS", 20, int),
+            rate_limit_window_seconds=_num("RATE_LIMIT_WINDOW_SECONDS", 60, int),
+            daily_token_budget=_num("DAILY_TOKEN_BUDGET", 2_000_000, int),
             cache_ttl_seconds=_num("CACHE_TTL_SECONDS", 3600, int),
             retriever=None if flag == "" else flag == "on",
         )
@@ -104,7 +110,7 @@ class Settings:
     def __post_init__(self) -> None:
         if self.model_profile not in PROFILES:
             raise SettingsError(f"MODEL_PROFILE={self.model_profile!r}; expected one of {PROFILES}")
-        for name in ("cache_ttl_seconds",):
+        for name in ("rate_limit_requests", "rate_limit_window_seconds", "daily_token_budget", "cache_ttl_seconds"):
             if getattr(self, name) < 1:
                 raise SettingsError(f"{name} must be >= 1")
 
