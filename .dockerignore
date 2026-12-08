@@ -1,0 +1,19 @@
+# Keep the build context small and keep secrets and local-only data out of every image layer.
+.git
+.github
+.githooks
+.venv
+.models
+.env
+.env.*
+!.env.example
+**/__pycache__
+**/*.pyc
+.pytest_cache
+data/raw
+data/real
+data/rag
+docs
+outbox
+tests
+evals

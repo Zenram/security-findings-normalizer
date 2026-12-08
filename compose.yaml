@@ -1,0 +1,52 @@
+# Part 4: the API plus Redis. ONE api container, ONE uvicorn worker (do not scale replicas: see README).
+#
+#   cp .env.example .env     # then put a real key into SERVICE_API_KEYS (and GEMINI_API_KEY for the live model)
+#   docker compose up --build
+#
+# Offline smoke check, no model key needed:   MODEL_PROFILE=fake docker compose up --build
+services:
+  api:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"          # localhost only; put a reverse proxy with TLS in front before exposing it
+    environment:
+      SERVICE_API_KEYS: ${SERVICE_API_KEYS:?set SERVICE_API_KEYS in .env (see .env.example)}
+      MODEL_PROFILE: ${MODEL_PROFILE:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash}
+      # Prices (USD per 1K tokens) feed the per-request dollar limit and the cost figures; unset = cost unknown, never guessed.
+      GEMINI_INPUT_PRICE_PER_1K: ${GEMINI_INPUT_PRICE_PER_1K:-}
+      GEMINI_OUTPUT_PRICE_PER_1K: ${GEMINI_OUTPUT_PRICE_PER_1K:-}
+      # Ollama runs on the HOST (not in compose): MODEL_PROFILE=ollama reaches it through host.docker.internal.
+      OLLAMA_HOST: ${OLLAMA_HOST_FROM_CONTAINER:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
+      REDIS_URL: redis://redis:6379/0
+      RATE_LIMIT_REQUESTS: ${RATE_LIMIT_REQUESTS:-20}
+      RATE_LIMIT_WINDOW_SECONDS: ${RATE_LIMIT_WINDOW_SECONDS:-60}
+      DAILY_TOKEN_BUDGET: ${DAILY_TOKEN_BUDGET:-2000000}
+      CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-3600}
+      RETRIEVER: ${RETRIEVER:-}
+    # Hardening: no root (the image sets USER app, uid 999), never privileged, no Linux capabilities (the service
+    # needs none), and no way to gain privileges (setuid binaries) inside the container.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"      # Linux; Docker Desktop already provides the name
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    user: redis                      # skip the entrypoint's start-as-root-then-drop step: it runs as `redis` from the start
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # No published port: only the api container can reach it. No auth is configured, which is acceptable
+    # on a private compose network and NOT acceptable if the port were ever published.
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped

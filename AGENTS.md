@@ -1,7 +1,7 @@
 # AGENTS.md — instructions for coding agents working in this repo
 
 Project: Security Findings Normalizer (capstone). Part 1 extraction, Part 2 RAG,
-**Part 3 agent (current)**, Part 4 service (not started). Keep this file under one
+Part 3 agent, **Part 4 service (current, branch `part-4-service`)**. Keep this file under one
 page; add a line every time a coding agent gets something wrong (and log it in
 `docs/AGENT_LOG.md`).
 
@@ -12,6 +12,12 @@ page; add a line every time a coding agent gets something wrong (and log it in
   (never name a make variable `AS`: it is the assembler)
 - Agent task suite: `python3 main.py --agent-evals` (needs `GEMINI_API_KEY`, costs money)
 - Part 2 / Part 1 commands: see `README.md` (`--ingest`, `--ask`, `--evals`, default grid)
+
+## Part 4 service (`src/service/`)
+- Run offline: `MODEL_PROFILE=fake SERVICE_API_KEYS=<16+ chars>:security:me uvicorn --factory src.service.app:create_app`; stack: `docker compose up --build` (needs `.env`, see `.env.example`).
+- Identity (team, user) comes from the API key table `SERVICE_API_KEYS`, never from the request body (`extra=forbid`). No side effect runs through the API: a ticket comes back as `pending_action`.
+- The agent loop is sync: it runs in a worker thread (`asyncio.to_thread`), never on the event loop. Tests use `tests/service_helpers.py` (fakeredis + fake model) and `app.dependency_overrides[get_model]`.
+- macOS `sed -i` needs a suffix argument (`sed -i ''`); a wrong call silently changes nothing. Edit files with the edit tools or Python, and check a mutation test really mutated.
 
 ## Structure (Part 3)
 - `src/agent/` loop, limits, executor (the ONE tool choke-point), guard, faults, memory
