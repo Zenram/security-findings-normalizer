@@ -1,0 +1,125 @@
+"""The FastAPI app (HW4 step 1: the API layer).
+
+Resources are created ONCE in `lifespan` and shared by every request: settings, the async model client, the Redis
+client, the read-only findings store, the (locked) retriever and the read-only memory store. Per request: one
+`Session` (own toolbox, guard, limits), run in a worker thread because the Part 3 agent loop is synchronous and
+must not run on the event loop.
+
+Order of checks for /ask:  key (401) -> body (422) -> agent.
+
+Run:  uvicorn --factory src.service.app:create_app --host 0.0.0.0 --port 8000     (ONE worker: see README)
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import uuid
+from contextlib import asynccontextmanager
+from typing import Callable
+
+import redis.asyncio as aioredis
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+
+from src.agent.llm import ChatModel
+from src.agent.memory import MEMORY_DIR, MemoryStore
+from src.agent.runtime import DEFAULT_SYSTEM_VERSION, DEFAULT_TOOLS_VERSION
+from src.mcp_server.store import FindingsStore
+from src.service.deps import get_model, get_principal
+from src.service.models import build_client
+from src.service.runner import LockedRetriever, run_agent_sync
+from src.service.schemas import (AskRequest, AskResponse, HealthResponse, ToolUse)
+from src.service.settings import Principal, Settings, SettingsError
+
+log = logging.getLogger("service")
+RETRY_AFTER_PROVIDER = 30     # seconds: what a client should wait when the model provider is down
+
+
+def default_redis_factory(url: str):
+    """The production client. `decode_responses=True`: every helper (jobs, cache, limits) works with str. Tests use
+    fakeredis built the same way, and a test pins this flag (the first compose run found the bug: bytes keys made
+    every job a 404)."""
+    return aioredis.from_url(url, decode_responses=True)
+
+
+def _build_retriever(settings: Settings):
+    from src.agent.tools import default_retriever_factory
+    try:
+        return LockedRetriever(default_retriever_factory())
+    except FileNotFoundError as e:
+        raise SettingsError(f"the retrieval index is missing ({e}); run `python3 main.py --ingest` "
+                            f"or start with RETRIEVER=off") from e
+
+
+def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str], object] | None = None,
+               model_client=None, retriever=None, memory: MemoryStore | None = None) -> FastAPI:
+    """The keyword arguments are test seams: fakeredis, a fake/slow model client, a fake retriever, a tmp memory."""
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        cfg = settings or Settings.from_env()
+        st = app.state
+        st.settings, st.limits = cfg, cfg.agent_limits()
+        st.system_version, st.tools_version = DEFAULT_SYSTEM_VERSION, DEFAULT_TOOLS_VERSION
+        st.model_client = model_client or build_client(cfg)
+        st.store = FindingsStore()                                   # read-only snapshot, shared
+        st.memory = memory if memory is not None else MemoryStore(MEMORY_DIR)   # read-only over the API
+        if retriever is not None:
+            st.retriever = retriever
+        elif cfg.use_retriever:
+            st.retriever = await asyncio.to_thread(_build_retriever, cfg)    # loads an ONNX model: not on the loop
+        else:
+            st.retriever = None
+        st.redis = (redis_factory or default_redis_factory)(cfg.redis_url)
+        try:
+            yield
+        finally:
+            await st.redis.aclose()
+            await st.model_client.aclose()
+
+    app = FastAPI(title="Security findings agent", version="0.1.0", lifespan=lifespan)
+
+    # ------------------------------------------------------------------ health
+
+    @app.get("/health", response_model=HealthResponse)
+    async def health(request: Request):
+        try:
+            await asyncio.wait_for(request.app.state.redis.ping(), timeout=1.0)
+            redis_state = "ok"
+        except Exception:                                             # any failure means "not reachable" here
+            redis_state = "down"
+        body = HealthResponse(status="ok" if redis_state == "ok" else "degraded", redis=redis_state,
+                              model_profile=request.app.state.settings.model_profile)
+        return JSONResponse(body.model_dump(), status_code=200 if redis_state == "ok" else 503)
+
+    # ------------------------------------------------------------------ shared steps
+
+    async def answer(state, principal: Principal, model: ChatModel, question: str, trace_id: str) -> AskResponse:
+        """Agent -> response. Raises 503 when the provider failed."""
+        trace = await asyncio.to_thread(run_agent_sync, state, principal, model, question)
+        resp = _to_response(trace_id, trace)
+        if trace["stop"] == "model_error":
+            raise HTTPException(503, "the model provider is unavailable; retry later",
+                                headers={"Retry-After": str(RETRY_AFTER_PROVIDER)})
+        return resp
+
+    # ------------------------------------------------------------------ /ask
+
+    @app.post("/ask", response_model=AskResponse)
+    async def ask(body: AskRequest, request: Request, principal: Principal = Depends(get_principal),
+                  model: ChatModel = Depends(get_model)):
+        state = request.app.state
+        return await answer(state, principal, model, body.question, uuid.uuid4().hex)
+
+    return app
+
+
+def _to_response(trace_id: str, trace: dict) -> AskResponse:
+    return AskResponse(
+        trace_id=trace_id, answer=trace["answer"], stop=trace["stop"], stop_detail=trace["stop_detail"],
+        pending_action=trace["pending_action"], partial=trace["partial"], model=trace["model"],
+        tokens_in=trace["tokens_in"], tokens_out=trace["tokens_out"], usd=trace["usd"], seconds=trace["seconds"],
+        steps=len(trace["steps"]),
+        tools_used=[ToolUse(name=c["name"], status=c["status"]) for c in trace["tool_calls"]],
+    )
