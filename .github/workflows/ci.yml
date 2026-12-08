@@ -33,14 +33,15 @@ jobs:
     # Proves the committed Dockerfile and compose.yaml start on a clean checkout and answer through the fake model.
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # Job level on purpose: compose.yaml requires SERVICE_API_KEYS for EVERY compose command, including `down`.
+      # A throwaway test value, not a secret: it only exists inside this job.
+      SERVICE_API_KEYS: ci-smoke-key-0000000000:security:ci
+      MODEL_PROFILE: fake
     steps:
       - uses: actions/checkout@v4
 
       - name: Start the stack (fake model)
-        env:
-          # A throwaway test value, not a secret: it only exists inside this job.
-          SERVICE_API_KEYS: ci-smoke-key-0000000000:security:ci
-          MODEL_PROFILE: fake
         run: docker compose up -d --build --wait --wait-timeout 180
 
       - name: /health and one /ask
