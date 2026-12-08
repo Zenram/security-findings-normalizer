@@ -1,0 +1,26 @@
+{
+ "source": "evals/agent/tasks.json (Part 3 task questions, run by one key: team security)",
+ "ids": [
+  "d01",
+  "d02",
+  "f01",
+  "f02",
+  "m01",
+  "m02",
+  "n01",
+  "n02",
+  "x01",
+  "x02",
+  "b01",
+  "c01",
+  "c02",
+  "k01",
+  "k02",
+  "i01",
+  "i02",
+  "fb01",
+  "a01",
+  "a02"
+ ],
+ "note": "20 DISTINCT read-only questions: docs, findings, CVE, abstain, a bad id, an injection summary. No ticket or memory requests (the API cannot execute them) and no budget-limit tasks."
+}
