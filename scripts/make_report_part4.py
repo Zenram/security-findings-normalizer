@@ -1,9 +1,9 @@
-"""Generate REPORT_PART4.md from saved results (HW4: one section per Step; this file has steps 2 and 3 so far).
+"""Generate REPORT_PART4.md from saved results (HW4: one section per Step; this file has steps 2, 3 and 4 so far).
 
 Env read: none.
 
     python3 scripts/make_report_part4.py --bench gemini_1,ollama_1 --main-bench gemini_1 --gate gate_n1 \\
-        --guard-offline guard_offline --guard-live guard_live --guard-recheck guard_i01_i02
+        --guard-offline guard_offline --guard-live guard_live --guard-recheck guard_i01_i02 --obs healthy,outage,limits,ollama_healthy,ollama_outage
 
 Every number comes from `bench/results/<tag>/tables.json`, `evals/api/results/<tag>/summary.json` (+ `rows.json` for the guard set) and
 `evals/api/results/guard_corpus_scan.json`. A result that does not
@@ -28,6 +28,7 @@ GATE = REPO_ROOT / "evals" / "api" / "results"
 PART2 = GATE / "part2_gate" / "eval_metrics.json"
 PART2_BASELINE = REPO_ROOT / "evals" / "baseline.json"
 ANALYSIS = REPO_ROOT / "evals" / "api" / "failure_analysis.json"
+OBS = REPO_ROOT / "results" / "observability"
 CORPUS_SCAN = GATE / "guard_corpus_scan.json"
 
 METHOD = """\
@@ -346,6 +347,72 @@ def guard_section(offline: str | None, live: str | None, recheck: str | None = N
     return "\n".join(L)
 
 
+STEP4_TEXT = """What is recorded (code: `src/service/trace.py`, `metrics.py`, `logsetup.py`; how to read it: README, section "Observability"):
+
+- **Trace**: one JSON line per request in `logs/traces.jsonl`, with the `trace_id` that the response, the SSE `start` event and the log lines carry. Stages in
+  order (guard, cache, setup, retrieval, model, tools, other, in ms), every model call (ms, tokens), every tool (name, status, ms), tokens, cost, the stop
+  reason, the guard flags. Every text field is masked by `pii.mask()` before the line is written (ids are not text and are left alone).
+- **Metrics** (`GET /metrics`, JSON, needs an API key): latency (rolling p50/p95/p99 of the last 1000), traffic (requests by endpoint, status, cache hit or miss, stop
+  reason), errors (provider failures by kind including `rate_limit` = the provider's 429, tool failures by status, guard blocks, the share of "I don't know"
+  answers), saturation (rate-limit and budget refusals, jobs running, the caller's daily token budget).
+- **Error log**: `logs/errors.log`, every WARNING and ERROR of the process, one line each: `[2026-12-09 10:36:52] ERROR service: text`.
+- **Alerts** (two; condition, who, what to do: README "Alerts"): `provider_errors_high` and `budget_near_limit`. Each writes ONE ERROR line when it starts firing.
+
+The "I don't know" share is a phrase check on answers that ended `answered` (the phrase list of the Part 3 critic), not a judgement of correctness.
+"""
+
+STEP4_LIMITS = """- Counters and rolling windows live in the process (one uvicorn worker) and reset on restart; there is no time series and no dashboard.
+- The alert is delivered to a log file and to `/metrics`; there is no pager, e-mail or chat integration. The "recipient" in the README is a role.
+- Two kinds of provider failure were shown on the real stack: the fake provider (`FAKE_MODEL_FAILURE`, same `ModelCallError` path) and the real client against a
+  port where nothing listens (`ollama_outage`: a real TCP connection refusal). A real cloud provider outage or a real Gemini 429 was not observed (cannot be provoked on demand).
+- `provider_errors_high` counts only requests that called the model; cache hits do not dilute it. With Step 5 (fallback) a failed primary model that is
+  saved by the backup is not a failed request: the counter will have to count primary failures separately (not built).
+- The trace file has no rotation (the error log does); a long run needs an external rotate or a smaller `LOG_DIR` volume.
+- `/metrics` shows process-wide counters to every valid key (no question or answer text in it); only `budget` is the caller's own.
+- `FAULTS` and `FAKE_MODEL_FAILURE` are for tests and demos: the cache key does not contain them, so clear the cache before a fault demo.
+"""
+
+
+def obs_section(tags: list[str]) -> str:
+    from src.service.pii import mask_pii
+    L = ["", "## Step 4. Observability", "", STEP4_TEXT, "### Demo runs on the real stack (`results/observability/`)", ""]
+    L += ["| run | requests | HTTP statuses | alerts firing at the end | ALERT lines in errors.log | trace lines | text fields with personal data left |", "|---|---|---|---|---|---|---|"]
+    samples = []
+    for tag in tags:
+        d = OBS / tag
+        after, traces_f, err_f = load_json(d / "metrics_after.json"), d / "traces.jsonl", d / "errors.log"
+        if after is None or not traces_f.exists():
+            L.append(f"| {tag} | NOT RUN | | | | | |")
+            continue
+        recs = [json.loads(x) for x in traces_f.read_text(encoding="utf-8").splitlines() if x.strip()]
+        leaks = sum(bool(mask_pii(str(r.get(k) or "")).counts) for r in recs for k in ("question", "answer", "stop_detail"))
+        err = err_f.read_text(encoding="utf-8").splitlines() if err_f.exists() else []
+        alert_lines = [x for x in err if "ALERT" in x and "FIRING" in x]
+        codes: dict[int, int] = {}
+        for r in recs:
+            codes[r["http_status"]] = codes.get(r["http_status"], 0) + 1
+        statuses = ", ".join(f"{k}: {v}" for k, v in sorted(codes.items()))
+        firing = ", ".join(a["name"].split(":")[0] for a in after["alerts"] if a["firing"]) or "none"
+        L.append(f"| {tag} | {len(recs)} | {statuses} | {firing} | {len(alert_lines)} | {len(recs)} | {leaks} |")
+        samples.append((tag, recs, err, alert_lines))
+    L += ["", "(Requests and statuses are counted from the trace file, one line per `/ask`; `/metrics` and the container health check are not in it.)", ""]
+    for tag, recs, err, alert_lines in samples:
+        pii = next((r for r in recs if r.get("pii_masked")), None)
+        L += [f"#### Run `{tag}`", ""]
+        if alert_lines:
+            L += ["The alert line as written to `errors.log`:", "", "```text", alert_lines[0], "```", ""]
+        if pii:
+            L += ["A trace line of a question with personal data (the question text and the stage times as saved):", "", "```json", json.dumps(pii, ensure_ascii=False), "```", ""]
+        elif recs:
+            L += ["The first trace line:", "", "```json", json.dumps(recs[0], ensure_ascii=False), "```", ""]
+        other = [x for x in err if "ALERT" not in x][:2]
+        if other:
+            L += ["Other lines of `errors.log` (first two):", "", "```text", *other, "```", ""]
+    L += ["The same behaviour is pinned by tests (`tests/test_service_observability.py`: alert once after the minimum, not before it, not for cache hits, "
+          "resolves when the window moves on; only masks in the trace file and the error log).", "", "### Limits of the Step 4 evidence", "", STEP4_LIMITS]
+    return "\n".join(L)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--bench", default="", help="comma separated benchmark tags to include")
@@ -354,11 +421,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--guard-offline", default=None, help="tag of the offline guard eval run (Step 3)")
     ap.add_argument("--guard-live", default=None, help="tag of the live guard eval run (Step 3)")
     ap.add_argument("--guard-recheck", default=None, help="tag of the live i01/i02 re-run through run_gate (Step 3)")
+    ap.add_argument("--obs", default="", help="comma separated tags of results/observability/ (Step 4)")
     args = ap.parse_args(argv)
     tags = [t for t in args.bench.split(",") if t]
     parts = ["# Part 4 report (production service)", "",
              "> Generated by `scripts/make_report_part4.py` from `bench/results/` and `evals/api/results/`. Numbers are never typed by hand. "
-             "This file grows with each Step; it has Step 2 (cost and latency) and Step 3 (guardrails) so far.", "",
+             "This file grows with each Step; it has Step 2 (cost and latency), Step 3 (guardrails) and Step 4 (observability) so far.", "",
              "## Step 2. Cost and latency", "", "### Method", "", METHOD, "### Benchmarks", ""]
     parts += [bench_section(t) for t in tags] or ["NOT RUN\n"]
     parts += ["### Plan: -30 % of cost, one step implemented", "", PLAN, "### Prices and the date they were checked", "", PRICES, "### Before / after (the cache step)", "",
@@ -369,6 +437,8 @@ def main(argv: list[str] | None = None) -> int:
               "### Limits of these measurements", "", LIMITS]
     if args.guard_offline or args.guard_live:
         parts.append(guard_section(args.guard_offline, args.guard_live, args.guard_recheck))
+    if args.obs:
+        parts.append(obs_section([t for t in args.obs.split(",") if t]))
     OUT.write_text("\n".join(parts), encoding="utf-8")
     print(f"written: {OUT.relative_to(REPO_ROOT)}")
     return 0

@@ -88,7 +88,7 @@ Full table with the scope and the design choices: **`rag/README.md`**. In short:
 
 | File | Responsibility |
 |---|---|
-| `app.py` | `create_app()`: lifespan (async model client, Redis, store, retriever, memory), `/health`, `/ask`, `/ask/stream` (SSE), `/jobs`, `/jobs/{id}`. Test seams: `redis_factory`, `model_client`, `retriever`, `memory`. |
+| `app.py` | `create_app()`: lifespan (async model client, Redis, store, retriever, memory), `/health`, `/ask`, `/ask/stream` (SSE), `/jobs`, `/jobs/{id}`, `/metrics`. Test seams: `redis_factory`, `model_client`, `retriever`, `memory`. |
 | `settings.py`, `deps.py` | Env → `Settings` and the API-key table (`key:team:user`); FastAPI dependencies (`get_principal` → 401, `get_model`). Identity comes from the key, never from the body. |
 | `schemas.py` | Request/response models (`AskRequest` with `extra=forbid`, `AskResponse` with `stages_ms`, `pii_masked`, `guard_flags`). |
 | `runner.py` | Runs one request through the unchanged agent in a worker thread; the API tool set (no `remember`); the locked shared retriever; wraps tools with SSE events and the untrusted-document screen. |
@@ -96,11 +96,14 @@ Full table with the scope and the design choices: **`rag/README.md`**. In short:
 | `cache.py` | The Redis answer cache: complete key, TTL, `cacheable()` decides what may be stored. |
 | `ratelimit.py` | Per-key request rate limit and daily token budget (atomic, `429` + `Retry-After`). |
 | `jobs.py` | Background jobs in Redis (`202` + job id, status scoped to the key, restart marking). |
+| `trace.py` | Step 4: one masked JSON line per request in `logs/traces.jsonl` (`trace_id`, stages, model calls, tools, tokens, cost); every text field goes through `pii.mask()`. |
+| `metrics.py` | Step 4: in-process counters for `GET /metrics` (latency, traffic, errors, saturation), the two alerts (`provider_errors_high`, `budget_near_limit`) and the pure-ASGI middleware that counts every HTTP request. |
+| `logsetup.py` | Step 4: the `logs/errors.log` handler (WARNING and ERROR, `[date time] LEVEL logger: text`). |
 | `screen.py`, `pii.py`, `injection.py` | The input screen (Step 3): mask PII once at the gateway, block injection in the question, mark untrusted text in tool results; the log-masking record factory; in-process guard counters. |
 
 **Order of checks for `/ask`, `/ask/stream`, `/jobs`:** key (401) → body (422) → rate limit (429) → daily budget (429) → input screen
 (PII masked; an attack is answered with `stop=blocked_input`, no model call) → cache → agent (tool results scanned and marked) → tokens
-added to the budget → a clean answer is cached. Redis down → 503. Details and the reasons: the docstring of `app.py`, `REPORT_PART4.md`.
+added to the budget → a clean answer is cached; every outcome (also a 429, a block, a 503) is counted, logged and traced (Step 4). Redis down → 503. Details and the reasons: the docstring of `app.py`, `REPORT_PART4.md`.
 
 ## Where the key decisions live
 
@@ -112,6 +115,7 @@ added to the budget → a clean answer is cached. Redis down → 503. Details an
 - **Side effects** → `agent/guard.py` (code, not prompt); over the API there is no confirmation channel (`service/runner.py`)
 - **Identity / access scope** → the API key table (`service/settings.py`) and `mcp_server/store.py`; never a tool argument or text
 - **Limits** → `agent/limits.py` + `agent/config.py`, passed to every request by `service/app.py`
+- **Trace, metrics, alerts, error log (Step 4)** → `service/trace.py`, `service/metrics.py`, `service/logsetup.py`; wired in `service/app.py` (`observe`, `refuse`)
 - **PII and injection (Step 3)** → `service/pii.py`, `service/injection.py`, `service/screen.py`
 - **Cache rules** → `service/cache.py` (key parts and `cacheable()`)
 - **Prompts and tool descriptors** → `prompts/` (versioned, see `prompts/README.md`), not Python

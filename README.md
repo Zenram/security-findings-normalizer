@@ -1,6 +1,6 @@
 # Security Findings Normalizer
 
-An applied-AI capstone over a real security corpus. Three parts are complete:
+An applied-AI capstone over a real security corpus. Three parts are complete and Part 4 (service) is in progress (Steps 1-4 of 5 built):
 
 - **Part 1 — Extraction.** Turns "dirty" security texts (team reports, CNAPP/ASPM
   alert exports, scanner output) into valid structured JSON against one canonical
@@ -13,7 +13,7 @@ An applied-AI capstone over a real security corpus. Three parts are complete:
   (see "Part 3 — Agent" below).
 
 > "Part" = one of the 4 capstone parts (Extraction → RAG → Agent → Service).
-> Parts 1–3 are built; Part 4 is future work.
+> Parts 1–3 are built; Part 4 (production service) has Steps 1-4 (API layer, cost and latency, guardrails, observability); Step 5 (failover) is not built yet.
 
 ## Quickstarts
 
@@ -22,7 +22,7 @@ An applied-AI capstone over a real security corpus. Three parts are complete:
 - **Part 3 (Agent + MCP server, including how to use the MCP server from any MCP client):** see **[QUICKSTART_PART3.md](QUICKSTART_PART3.md)**
 
 Reports with the measured results, error analysis, and conclusions:
-**[REPORT_PART1.md](REPORT_PART1.md)** · **[REPORT_PART2.md](REPORT_PART2.md)** · **[REPORT_PART3.md](REPORT_PART3.md)**
+**[REPORT_PART1.md](REPORT_PART1.md)** · **[REPORT_PART2.md](REPORT_PART2.md)** · **[REPORT_PART3.md](REPORT_PART3.md)** · **[REPORT_PART4.md](REPORT_PART4.md)**
 
 ## Setup (shared)
 
@@ -244,6 +244,134 @@ injection (`FAULTS=find_by_cve:http503`) apply unchanged, and each call is recor
 
 ---
 
+## Part 4 — Service (HW4)
+
+The Part 3 agent behind an HTTP API, with a cache, limits, guardrails and observability. The Part 1-3 code is wrapped, not rewritten (`src/service/`).
+Measured results (cost, latency, guard evals, alert runs): **[REPORT_PART4.md](REPORT_PART4.md)**. Built: Steps 1-4. **Not built: Step 5 (fallback to a backup model, the failover layer in the diagram).**
+
+### Run (one command)
+
+```bash
+cp .env.example .env            # set SERVICE_API_KEYS=<16+ random chars>:security:anna ; GEMINI_API_KEY only for MODEL_PROFILE=gemini
+MODEL_PROFILE=fake docker compose up --build      # no model key, no cost: proves the wiring; use gemini or ollama for real answers
+curl -s -X POST localhost:8000/ask -H "X-API-Key: <your key>" -H 'Content-Type: application/json' -d '{"question":"hello"}'
+```
+
+`GET /health` · `POST /ask` (JSON) · `POST /ask/stream` (SSE: `start`, stage events, `answer`, `done`) · `POST /jobs` (202 + `job_id`) and `GET /jobs/{id}` · `GET /metrics`.
+Header `X-API-Key`; the key decides team and user (`SERVICE_API_KEYS=key:team:user`), never the body. 401 bad key, 422 bad body, 429 over the rate limit or the daily token budget
+(`Retry-After`), 503 when the model provider or Redis is unreachable. Tests (offline, no key): `.venv/bin/python -m pytest -q`; CI runs them on every push.
+
+### Architecture (layers)
+
+```mermaid
+flowchart LR
+    client([Client]) -->|X-API-Key| auth
+
+    subgraph gateway["Gateway - src/service/app.py"]
+        auth["key check 401, body check 422"] --> admit["rate limit + daily token budget (Redis) 429"]
+        admit --> screen["input screen: mask PII, block injection"]
+        screen --> cache{"answer cache (Redis)"}
+    end
+
+    cache -->|hit| reply
+    cache -->|miss| loop
+
+    subgraph reasoning["Reasoning - Part 3 loop"]
+        loop["agent loop: step, token, cost and time limits, citation critic, guard"]
+        pending["side effect = pending action, nothing executed"]
+        loop --- pending
+    end
+
+    subgraph retrieval["Retrieval - tools"]
+        rag["search_corpus: hybrid retriever (shared, locked)"]
+        findings["findings tools, team-scoped, read-only"]
+    end
+
+    subgraph memory["Memory"]
+        mem["per-user facts and style rules: read-only files"]
+        redis[("Redis: cache, rate and budget counters, job state")]
+    end
+
+    subgraph failover["Failover - Step 5, NOT BUILT"]
+        fb["backup model, then an honest degraded answer"]
+    end
+
+    loop <--> model["Model: Gemini or Ollama, async client created once in lifespan"]
+    model -.->|"timeout / 5xx today: 503 + Retry-After"| reply
+    model -. planned .-> fb
+    loop --> rag
+    loop --> findings
+    loop --> mem
+    cache --- redis
+    admit --- redis
+    loop --> doc["tool results are screened: instruction-like text is marked untrusted"]
+    reply(["Response: JSON, SSE or job result"])
+    loop --> reply
+
+    subgraph obs["Observability - every request"]
+        trace["traces.jsonl: one masked line per request, stages, tokens, cost"]
+        metrics["GET /metrics: latency, traffic, errors, saturation"]
+        errlog["errors.log: all WARNING and ERROR lines"]
+        alerts["2 alerts: provider_errors_high, budget_near_limit"]
+        metrics --> alerts --> errlog
+    end
+    reply -.-> trace
+    admit -.-> errlog
+    reply -.-> metrics
+```
+
+The agent loop is synchronous and runs in a worker thread; its model call is handed to the async client on the event loop, so one slow request does not block the others
+(`tests/test_service_models.py`, concurrency test).
+
+### Threat model (short; the long form with tests is in REPORT_PART4.md, Step 3)
+
+The "lethal trifecta" has three legs. **Private data:** yes, the findings (team-scoped). **Untrusted content:** yes, the user question and the retrieved documents.
+**External channel:** the ticket tool is the only side effect, and over the API it never runs: it comes back as a `pending_action` for a person. The combination is broken at the third leg.
+PII (e-mail, `+380`/`0XX` phones, ІПН with checksum, cards with Luhn) is masked once at the gateway, before the cache key, the model, the logs and the trace.
+
+### What must not be cached
+
+The cache key holds the normalised question, the model, the system prompt and tools versions, the caller's team, a hash of the user's memory, a fingerprint of the data and the date.
+Never stored: provider errors, limit stops, pending actions, anything a guard blocked, answers built from a document the injection screen flagged, answers that touched a failed tool,
+anything with a side effect. Also not safe to cache: answers that depend on something outside the key (a live feed, the clock inside the day), and answers after the user gave feedback.
+
+### Jobs and restarts
+
+`POST /jobs` returns 202 and runs the question in the API process (`BackgroundTasks`, state in Redis). A restart kills running jobs: on the next start every `queued` or `running` job is marked
+`failed: interrupted by a server restart` (never silently lost). A queue with a worker was not worth one more compose service for this part. A job can be read only with the key that made it.
+
+### Observability
+
+Every request leaves one JSON line in `logs/traces.jsonl` with a `trace_id` (the same id is in the response, the SSE `start` event and the log lines): stages in order (guard, cache, setup,
+retrieval, model, tools, other, in ms), every model call and tool, tokens, cost, stop reason and guard flags. All text in it goes through `pii.mask()`.
+`GET /metrics` (needs a key) shows the four signals as JSON: **latency** (rolling p50/p95/p99), **traffic** (by endpoint, status, cache hit or miss), **errors** (provider failures by kind
+including the provider's 429, tool failures, guard blocks, share of "I don't know" answers), **saturation** (rate-limit and budget refusals, jobs running, the caller's daily budget).
+`logs/errors.log` has every WARNING and ERROR, one line each: `[2026-12-09 10:36:52] ERROR service: ...`.
+
+```bash
+docker compose exec api tail -f logs/errors.log        # logs live in the `logs` volume; locally (no Docker) they are in ./logs
+docker compose exec api tail -n 3 logs/traces.jsonl
+curl -s localhost:8000/metrics -H "X-API-Key: <your key>"
+```
+
+### Alerts
+
+| Alert | Condition | Who | What to do |
+|---|---|---|---|
+| `provider_errors_high` | at least 20 % of the requests that called the model failed at the provider within 5 minutes, with at least 10 such requests (cache hits do not count) | on-call engineer | open the provider's status page; `grep 'model provider failed' logs/errors.log`: `rate_limit` = quota or too many calls, `unavailable`/`timeout` = provider outage; clients get 503 + `Retry-After` meanwhile; it clears by itself when the window has no failures |
+| `budget_near_limit` | one API key used 80 % of its daily token budget | owner of that key | check `traces.jsonl` for a loop or an unexpected client; raise `DAILY_TOKEN_BUDGET` or stop the client; at 100 % the key gets 429 until 00:00 UTC |
+
+Delivery today: one `ERROR service: ALERT <name> FIRING ...` line in `errors.log` when it starts (one line, not one per request) and `alerts` in `/metrics`; there is no pager or chat,
+so "who" is a role. Thresholds: `ALERT_ERROR_RATE`, `ALERT_WINDOW_SECONDS`, `ALERT_MIN_REQUESTS`, `ALERT_BUDGET_FRACTION`.
+**Shown firing:** `tests/test_service_observability.py` (fires once after the minimum, not before, not for cache hits, resolves) and real-stack runs saved in `results/observability/`
+(`outage/errors.log` and `ollama_outage/errors.log` have the line; the second is a real connection failure to a dead Ollama port; see its README). To see it yourself: `FAKE_MODEL_FAILURE=unavailable MODEL_PROFILE=fake docker compose up -d`, send 10+ requests to `/ask`.
+
+### Not built (Part 4)
+
+Step 5 failover (backup model, honest degrade), `/approve` for pending actions, token-level streaming, a queue with a worker, MCP over the API, multi-worker (counters and the retriever lock are per process).
+
+---
+
 ## Repository layout
 
 ```text
@@ -258,17 +386,21 @@ src/           Pipeline code — see src/README.md
   rag/           Part 2: ingest, chunk, embed, index, retrieve, answer — see src/rag/README.md
   agent/         Part 3: loop, limits, executor (the one tool choke point), guard, faults, memory, critic, MCP client
   mcp_server/    Part 3: findings store + the MCP server (read-only, team-scoped)
+  service/       Part 4: FastAPI app, cache, rate limit, jobs, PII + injection guards, trace, metrics, error log — see src/README.md
 data/
   raw/           Part 1 inputs — gitignored (sanitized, local-only)
   golden/        Part 1 labeled ground truth (committed)
   corpus/        Part 2 RAG corpus (32 public docs, committed) + manifest + fetch script
   rag/           chunks.jsonl (gitignored, regenerated) + manifest + report
   corpus_agent/  Part 3: SYNTHETIC trap documents (injection, two policy versions), indexed for the agent only
+bench/         Part 4: benchmark runner, report tables, results (bench/results/<tag>/)
 evals/         Part 2 test set, scorers, baseline, results — see evals/README.md
+  api/           Part 4: guardrail eval set, API gate runner, results
   agent/         Part 3: tasks.json (35 tasks), checks, runner, results/ (every run with traces), failure_analysis.json
-results/        Part 1 run outputs (committed)
+results/        Part 1 run outputs (committed); results/observability/ = Part 4 Step 4 demo logs and traces
+logs/           Part 4 runtime: errors.log, traces.jsonl (gitignored)
 tests/         Offline test suite
-scripts/       fetch_corpus.py, feedback_demo.py, make_report_part3.py, check_commit_identity.py
+scripts/       fetch_corpus.py, feedback_demo.py, make_report_part3.py, make_report_part4.py, observability_demo.py, check_commit_identity.py
 .github/workflows/
   evals.yml            Part 2 CI eval gate (Python 3.13)
   agent-evals.yml      Part 3 free CI job
@@ -278,6 +410,8 @@ AGENTS.md / REFLECTION.md   rules for coding agents / how the coding agent was u
 REPORT_PART1.md / REPORT_PART2.md   measured results per part
 QUICKSTART_PART1.md / _PART2.md / _PART3.md   how to run each part
 REPORT_PART3.md   generated agent report (scripts/make_report_part3.py)
+REPORT_PART4.md   generated service report: cost and latency, guardrails, observability (scripts/make_report_part4.py)
+Dockerfile / compose.yaml   Part 4: the API + Redis, one command
 mcp.example.json   MCP client config for the findings server (copy, set the path)
 ```
 
@@ -295,5 +429,5 @@ mcp.example.json   MCP client config for the findings server (copy, set the path
 
 ## Scope
 
-Built: Part 1 (Extraction), Part 2 (RAG), Part 3 (Agent + MCP server). Out of scope for now: Part 4
-(production service), plus UI, deploy, and fine-tuning.
+Built: Part 1 (Extraction), Part 2 (RAG), Part 3 (Agent + MCP server), Part 4 Steps 1-4 (API layer, cost and latency, guardrails, observability).
+Not built: Part 4 Step 5 (failover), plus UI, cloud deploy, and fine-tuning.

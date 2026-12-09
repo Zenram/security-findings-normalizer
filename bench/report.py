@@ -14,7 +14,7 @@ from pathlib import Path
 
 from bench.run_bench import RESULTS_DIR
 
-STAGES = ("cache", "setup", "model", "retrieval", "tools", "other")
+STAGES = ("guard", "cache", "setup", "model", "retrieval", "tools", "other")   # `guard` is absent in results made before Step 3: shown as n/a
 NEEDED_HIT_RATE_FOR_MINUS_30 = 0.30       # cost per request scales with the miss share, so -30 % needs a 30 % hit rate
 
 
