@@ -6,7 +6,8 @@ client, the read-only findings store, the (locked) retriever and the read-only m
 must not run on the event loop.
 
 Order of checks for /ask, /ask/stream and /jobs:  key (401) -> body (422) -> rate limit (429) -> daily budget (429)
--> cache -> agent -> usage is added to the budget -> the answer is cached if it is clean.
+-> input screen (PII masked, injection blocked) -> cache -> agent -> usage is added to the budget -> the answer is cached
+if it is clean. Only the MASKED question reaches the cache key, the model and the logs.
 
 Run:  uvicorn --factory src.service.app:create_app --host 0.0.0.0 --port 8000     (ONE worker: see README)
 """
@@ -34,12 +35,14 @@ from src.agent.runtime import DEFAULT_SYSTEM_VERSION, DEFAULT_TOOLS_VERSION
 from src.config import REPO_ROOT
 from src.mcp_server.store import FindingsStore
 from src.service import cache as answer_cache
-from src.service import jobs, ratelimit
+from src.service import injection, jobs, ratelimit
 from src.service.deps import get_model, get_principal
 from src.service.models import BridgeChatModel, build_client
+from src.service.pii import install_log_masking
 from src.service.ratelimit import StoreUnavailable
 from src.service.runner import LockedRetriever, run_agent_sync, stage_timings
-from src.service.schemas import (AskRequest, AskResponse, HealthResponse, JobCreated, JobStatus, ToolUse)
+from src.service.schemas import (AskRequest, AskResponse, GuardFlag, HealthResponse, JobCreated, JobStatus, ToolUse)
+from src.service.screen import BLOCKED_STOP, GuardStats, Screened, screen_question
 from src.service.settings import Principal, Settings, SettingsError
 
 log = logging.getLogger("service")
@@ -76,7 +79,9 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         cfg = settings or Settings.from_env()
+        install_log_masking()                                        # every log record of the process is masked
         st = app.state
+        st.guard_stats = GuardStats()
         st.settings, st.limits = cfg, cfg.agent_limits()
         st.system_version, st.tools_version = DEFAULT_SYSTEM_VERSION, DEFAULT_TOOLS_VERSION
         st.model_client = model_client or build_client(cfg)
@@ -143,9 +148,27 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
             tools_version=state.tools_version, team=principal.team,
             memory_hash=answer_cache.memory_hash(block), data_fingerprint=state.data_fingerprint, today=today())
 
-    async def answer(state, principal: Principal, model: ChatModel, question: str, trace_id: str, *,
+    def blocked_response(state, principal: Principal, scr: Screened, trace_id: str, emit) -> AskResponse:
+        """The injection screen stopped the question: no model call, no cache, no tokens."""
+        rules = list(scr.input_rules)
+        log.warning("input blocked: trace=%s key=%s rules=%s", trace_id, principal.key_id, ",".join(rules))
+        if emit:
+            emit({"stage": "guard", "status": BLOCKED_STOP, "rules": rules})
+        return AskResponse(
+            trace_id=trace_id, answer=injection.REFUSAL.format(rules=", ".join(rules)), stop=BLOCKED_STOP,
+            stop_detail=", ".join(rules), model="none", tokens_in=0, tokens_out=0, usd=0.0, seconds=scr.ms / 1000,
+            steps=0, tools_used=[], stages_ms={"guard": scr.ms}, pii_masked=scr.pii,
+            guard_flags=[GuardFlag(where="input", rules=rules)])
+
+    async def answer(state, principal: Principal, model: ChatModel, scr: Screened, trace_id: str, *,
                      use_cache: bool = True, emit=None, cache_key: str | None = None) -> AskResponse:
-        """Cache -> agent -> budget -> cache store. Raises 503 when the provider failed."""
+        """Screen result -> cache -> agent -> budget -> cache store. Raises 503 when the provider failed."""
+        state.guard_stats.record_screen(scr)
+        if scr.pii:
+            log.info("pii masked: trace=%s counts=%s", trace_id, scr.pii)
+        if scr.blocked:
+            return blocked_response(state, principal, scr, trace_id, emit)
+        question = scr.question
         t0 = time.perf_counter()
         key = cache_key or (await key_for(state, principal, model, question) if use_cache else None)
         if key:
@@ -156,12 +179,17 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
                 took = time.perf_counter() - t0
                 return AskResponse(trace_id=trace_id, cache="hit", tokens_in=0, tokens_out=0, usd=0.0,
                                    seconds=round(took, 4), partial=None, pending_action=None,
-                                   stages_ms={"cache": round(took * 1000, 1)}, **hit)
+                                   stages_ms={"guard": scr.ms, "cache": round(took * 1000, 1)},
+                                   pii_masked=scr.pii, **hit)
         cache_ms = (time.perf_counter() - t0) * 1000
         if isinstance(model, BridgeChatModel) and emit:
             model.on_call = emit
         trace = await asyncio.to_thread(run_agent_sync, state, principal, model, question, emit)
-        resp = _to_response(trace_id, trace, cache_ms)
+        resp = _to_response(trace_id, trace, cache_ms, scr)
+        if resp.guard_flags:
+            state.guard_stats.add("document_flagged", len(resp.guard_flags))
+            log.warning("document flagged: trace=%s key=%s flags=%s", trace_id, principal.key_id,
+                        [(f.tool, f.rules) for f in resp.guard_flags])
         if trace["stop"] == "model_error":
             raise HTTPException(503, "the model provider is unavailable; retry later",
                                 headers={"Retry-After": str(RETRY_AFTER_PROVIDER)})
@@ -183,7 +211,7 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
                   model: ChatModel = Depends(get_model)):
         state = request.app.state
         await admit(state, principal)
-        return await answer(state, principal, model, body.question, uuid.uuid4().hex)
+        return await answer(state, principal, model, screen_question(body.question), uuid.uuid4().hex)
 
     # ------------------------------------------------------------------ /ask/stream (SSE)
 
@@ -194,7 +222,8 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
         state = request.app.state
         await admit(state, principal)
         trace_id = uuid.uuid4().hex
-        key = await key_for(state, principal, model, body.question)
+        scr = screen_question(body.question)
+        key = None if scr.blocked else await key_for(state, principal, model, scr.question)
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue = asyncio.Queue()
         cancelled = threading.Event()
@@ -209,8 +238,7 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
 
         async def events():
             yield _sse("start", {"trace_id": trace_id})
-            task = asyncio.create_task(answer(state, principal, model, body.question, trace_id, emit=emit,
-                                              cache_key=key))
+            task = asyncio.create_task(answer(state, principal, model, scr, trace_id, emit=emit, cache_key=key))
             task.add_done_callback(lambda _t: emit({"stage": "__end__"}))
             finished = False
             try:
@@ -249,13 +277,13 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
             job_id = await jobs.create(state.redis, principal.key_id)
         except StoreUnavailable as e:
             raise HTTPException(503, "the job store is unavailable; retry later", headers={"Retry-After": "10"}) from e
-        background.add_task(_run_job, state, job_id, principal, model, body.question)
+        background.add_task(_run_job, state, job_id, principal, model, screen_question(body.question))
         return JobCreated(job_id=job_id, status=jobs.QUEUED, status_url=f"/jobs/{job_id}")
 
-    async def _run_job(state, job_id: str, principal: Principal, model: ChatModel, question: str) -> None:
+    async def _run_job(state, job_id: str, principal: Principal, model: ChatModel, scr: Screened) -> None:
         try:
             await jobs.update(state.redis, job_id, status=jobs.RUNNING)
-            resp = await answer(state, principal, model, question, job_id, use_cache=False)
+            resp = await answer(state, principal, model, scr, job_id, use_cache=False)
             await jobs.update(state.redis, job_id, status=jobs.DONE, finished_at=f"{time.time():.3f}",
                               result=resp.model_dump_json())
         except HTTPException as e:
@@ -291,12 +319,16 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-def _to_response(trace_id: str, trace: dict, cache_ms: float = 0.0) -> AskResponse:
+def _to_response(trace_id: str, trace: dict, cache_ms: float = 0.0, scr: Screened | None = None) -> AskResponse:
+    stages = stage_timings(trace, cache_ms)
+    if scr is not None:
+        stages = {"guard": scr.ms, **stages}
     return AskResponse(
         trace_id=trace_id, answer=trace["answer"], stop=trace["stop"], stop_detail=trace["stop_detail"],
         pending_action=trace["pending_action"], partial=trace["partial"], model=trace["model"],
         tokens_in=trace["tokens_in"], tokens_out=trace["tokens_out"], usd=trace["usd"], seconds=trace["seconds"],
         steps=len(trace["steps"]),
         tools_used=[ToolUse(name=c["name"], status=c["status"]) for c in trace["tool_calls"]],
-        stages_ms=stage_timings(trace, cache_ms),
+        stages_ms=stages, pii_masked=dict(scr.pii) if scr is not None else {},
+        guard_flags=[GuardFlag(**f) for f in trace.get("guard_flags", [])],
     )

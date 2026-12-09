@@ -15,7 +15,7 @@ from tests.agent_fakes import FakeRetriever, ScriptedModel, reply
 from tests.service_helpers import KEY_SECURITY, make_client
 
 H = {"X-API-Key": KEY_SECURITY}
-STAGES = {"cache", "setup", "model", "retrieval", "tools", "other"}
+STAGES = {"guard", "cache", "setup", "model", "retrieval", "tools", "other"}
 
 
 def state(**kw):
@@ -53,7 +53,7 @@ def test_a_miss_reports_every_stage_and_a_hit_only_the_cache():
         hit = c.post("/ask", json={"question": "what is A01?"}, headers=H).json()
     assert miss["cache"] == "miss" and set(miss["stages_ms"]) == STAGES
     assert miss["stages_ms"]["model"] > 0 and miss["stages_ms"]["retrieval"] >= 0
-    assert hit["cache"] == "hit" and set(hit["stages_ms"]) == {"cache"}
+    assert hit["cache"] == "hit" and set(hit["stages_ms"]) == {"guard", "cache"}
 
 
 def test_the_stage_numbers_do_not_leak_into_the_cache_payload():

@@ -68,7 +68,7 @@ def test_every_row_has_timings_and_a_miss_has_all_stages_a_hit_only_the_cache(tm
     miss = next(r for r in rows if r["cache"] == "miss")
     hit = next(r for r in rows if r["cache"] == "hit")
     assert miss["tool_statuses"] == [] and miss["tools"] == []
-    assert set(miss["stages_ms"]) == set(report.STAGES) and set(hit["stages_ms"]) == {"cache"}
+    assert set(miss["stages_ms"]) == set(report.STAGES) | {"guard"} and set(hit["stages_ms"]) == {"guard", "cache"}
     assert hit["usd"] == 0.0 and hit["tokens_in"] == 0 and hit["answer_sha"] == next(
         r for r in rows if r["phase"] == "mix" and r["query_id"] == hit["query_id"])["answer_sha"]
 

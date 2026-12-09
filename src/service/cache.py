@@ -6,7 +6,8 @@ a hash of the user's memory block (style rules and facts change the answer), the
 "today" and policies are date dependent) and a fingerprint of the data (findings snapshot, corpus manifests).
 
 What is stored is decided by `cacheable()`: only a clean, finished, read-only answer. Errors, limit stops,
-refusals, pending actions, anything a guard blocked, and anything that touched a failed tool are never stored.
+refusals, pending actions, anything a guard blocked, anything built from a document the injection screen flagged,
+and anything that touched a failed tool are never stored.
 """
 
 from __future__ import annotations
@@ -46,6 +47,8 @@ def memory_hash(block: str) -> str:
 
 def cacheable(trace: dict) -> bool:
     if trace["stop"] != "answered" or not trace["answer"] or trace["pending_action"]:
+        return False
+    if trace.get("guard_flags"):                   # an answer built from text flagged as an injection is not replayed
         return False
     # No tool may have failed, been blocked or had a side effect: such an answer must not be replayed.
     return all(c["status"] == "ok" and not c.get("side_effect") for c in trace["tool_calls"])

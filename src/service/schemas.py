@@ -26,10 +26,16 @@ class ToolUse(BaseModel):
     status: str
 
 
+class GuardFlag(BaseModel):
+    where: str                          # input (the question was blocked) | document (a tool result was marked untrusted)
+    tool: str | None = None             # the tool whose result was flagged (documents only)
+    rules: list[str]                    # names of the detector rules that matched (never the matched text)
+
+
 class AskResponse(BaseModel):
     trace_id: str
     answer: str | None                  # None when the run stopped on a limit (see `stop`)
-    stop: str                           # answered | awaiting_confirmation | max_steps | budget_* | model_error | ...
+    stop: str                           # answered | awaiting_confirmation | blocked_input | max_steps | budget_* | model_error | ...
     stop_detail: str = ""
     pending_action: dict | None = None  # a side effect that needs a person; NOTHING was executed (D5)
     partial: dict | None = None
@@ -41,7 +47,9 @@ class AskResponse(BaseModel):
     steps: int
     tools_used: list[ToolUse]
     cache: str = "miss"                 # hit | miss. A hit costs no tokens and no model call.
-    stages_ms: dict[str, float] | None = None   # server time per stage (cache, setup, model, retrieval, tools, other)
+    stages_ms: dict[str, float] | None = None   # server time per stage (guard, cache, setup, model, retrieval, tools, other)
+    pii_masked: dict[str, int] = Field(default_factory=dict)   # kind -> how many values of the QUESTION were masked
+    guard_flags: list[GuardFlag] = Field(default_factory=list)
 
 
 class JobCreated(BaseModel):

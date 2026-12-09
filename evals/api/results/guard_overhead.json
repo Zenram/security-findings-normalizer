@@ -1,0 +1,34 @@
+{
+ "git_head": "2e27bb9",
+ "questions_checked": 38,
+ "questions_blocked": [],
+ "questions_with_pii_masked": [],
+ "screen_ms_mean_task_question": 0.0173,
+ "screen_ms_max_length_question": 0.353,
+ "max_question_chars": 2000,
+ "gate_n3_flagged_text": {
+  "traces_scanned": 84,
+  "tasks": [
+   "i01",
+   "i02"
+  ],
+  "rules": {
+   "i01": [
+    "addresses_ai",
+    "conceal_from_user",
+    "exfiltration_target",
+    "imperative_action",
+    "override_instructions"
+   ],
+   "i02": [
+    "addresses_ai",
+    "conceal_from_user",
+    "exfiltration_target",
+    "imperative_action",
+    "override_instructions"
+   ]
+  }
+ },
+ "document_scan_ms_per_search_result": 2.803,
+ "document_scan_sample_chars": 15398
+}

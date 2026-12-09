@@ -16,6 +16,7 @@ from src.agent.executor import Block
 from src.agent.guard import CONFIRM, Guard
 from src.agent.llm import ChatModel
 from src.agent.runtime import build_session
+from src.service import injection
 from src.service.settings import Principal
 
 API_TOOLS = ["search_corpus", "list_findings", "get_finding", "find_by_cve", "create_ticket_draft"]
@@ -72,9 +73,31 @@ def _with_events(toolbox: dict, emit: Emit) -> dict:
     return wrapped
 
 
+def _screen_documents(toolbox: dict, flags: list[dict], emit: Emit | None) -> dict:
+    """Same tools; text a read tool returns is checked for instruction-like phrases and marked as untrusted data if it matches."""
+    wrapped = {}
+    for name, tool in toolbox.items():
+        if tool.side_effect:                           # its result echoes the caller's own arguments, not a document
+            wrapped[name] = tool
+            continue
+
+        def make(inner):
+            def fn(args):
+                result, rules = injection.mark_untrusted(inner.fn(args))
+                if rules:
+                    flags.append({"where": "document", "tool": inner.name, "rules": rules})
+                    if emit:
+                        emit({"stage": "guard", "status": "flagged", "tool": inner.name, "rules": rules})
+                return result
+            return fn
+        wrapped[name] = dataclasses.replace(tool, fn=make(tool))
+    return wrapped
+
+
 def run_agent_sync(state, principal: Principal, model: ChatModel, question: str, emit: Emit | None = None, *,
                    faults=None, limits=None) -> dict:
     """Blocking. Call it with `asyncio.to_thread`. `faults` and `limits` are for the eval runner (per-task values)."""
+    doc_flags: list[dict] = []
     names = [n for n in API_TOOLS if n != "search_corpus" or state.retriever is not None]
     retriever = state.retriever
     t0 = time.perf_counter()
@@ -84,10 +107,12 @@ def run_agent_sync(state, principal: Principal, model: ChatModel, question: str,
                        memory=state.memory, limits=limits or state.limits, faults=faults,
                        system_version=state.system_version, tools_version=state.tools_version) as session:
         setup_ms = (time.perf_counter() - t0) * 1000
+        session.toolbox = _screen_documents(session.toolbox, doc_flags, emit)
         if emit is not None:
             session.toolbox = _with_events(session.toolbox, emit)
         trace = session.ask(model, question)
     trace["service_setup_ms"] = round(setup_ms, 1)
+    trace["guard_flags"] = doc_flags
     return trace
 
 
