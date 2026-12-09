@@ -1,4 +1,4 @@
-"""Rule-based prompt-injection detector (hm4_plan D10, hw4 Крок 3). Env used here: none.
+"""Rule-based prompt-injection detector (hm4_plan D10, hw4 Step 3). Env used here: none.
 
 Two scopes with one rule table. `input`: the user's question; a match BLOCKS the request (no model call). `document`: text that
 tools returned (retrieved chunks, finding descriptions); a match does NOT drop the text, it prefixes it with an "untrusted data"

@@ -1,4 +1,4 @@
-"""Generate REPORT_PART4.md from saved results (HW4: one section per Крок; this file has steps 2 and 3 so far).
+"""Generate REPORT_PART4.md from saved results (HW4: one section per Step; this file has steps 2 and 3 so far).
 
 Env read: none.
 
@@ -49,8 +49,8 @@ time is inside `retrieval`. The first request of a run is reported apart as the 
 PLAN = """\
 | # | Step | Expected effect (an estimate until measured) | State |
 |---|---|---|---|
-| 1 | Answer cache in Redis with a complete key (Крок 1) | A repeated question costs 0 tokens and a few milliseconds; saving = hit rate x cost of a miss | **Implemented; measured below** |
-| 2 | Cheaper model tier for easy questions | `gemini-3.5-flash-lite` is priced at $0.30 / $2.50 per 1M against $1.50 / $9.00 (confirmed prices); needs routing and a quality check per question type | Not implemented (Крок 5 uses this tier as a fallback only) |
+| 1 | Answer cache in Redis with a complete key (Step 1) | A repeated question costs 0 tokens and a few milliseconds; saving = hit rate x cost of a miss | **Implemented; measured below** |
+| 2 | Cheaper model tier for easy questions | `gemini-3.5-flash-lite` is priced at $0.30 / $2.50 per 1M against $1.50 / $9.00 (confirmed prices); needs routing and a quality check per question type | Not implemented (Step 5 uses this tier as a fallback only) |
 | 3 | Fewer input tokens per call (the system prompt and tool descriptors are re-sent on every model call) | The in / out split of the tokens is in the cost table. Third-party pages list cache reads at $0.15 per 1M (a tenth of the input price); whether the repeated prompt prefix gets that rate was not measured (cached tokens are not recorded) | Not implemented, not measured |
 | 4 | Fewer model calls (the citation critic can add one) | Part 3 average was 2.18 model calls per task | Not implemented, not measured |
 
@@ -69,13 +69,13 @@ judge in the agent path, so those cost lines are zero by construction.
 
 LIMITS = """\
 - One user, sequential requests: no concurrency or queueing effects, no saturation. The concurrency of the service is covered by a test
-  (Крок 1), not by this benchmark.
+  (Step 1), not by this benchmark.
 - p99 over a few dozen samples is close to the maximum; every table shows n.
 - The mix assumes 50 % repeats. Real traffic may repeat more or less; the cost saving moves with it (see the hit rate).
-- The quality evidence for the cache step is (1) cache hits returning exactly the first answer, (2) the cache-key tests of Крок 1 and
+- The quality evidence for the cache step is (1) cache hits returning exactly the first answer, (2) the cache-key tests of Step 1 and
   (3) the Part 2 RAG gate; no eval goes through the cache, so none of them can see a cache bug on its own.
-- The result files carry `git_head` `d591c43+dirty`: they were produced from the working tree of the Крок 2 branch before it was committed
-  (the code is the one in the Крок 2 commits).
+- The result files carry `git_head` `d591c43+dirty`: they were produced from the working tree of the Step 2 branch before it was committed
+  (the code is the one in the Step 2 commits).
 - Ollama (`qwen3:8b`) answers often skip the tools, so its stage table is not representative of the tool path, and no quality claim is
   made for it. Its numbers are never mixed with Gemini's.
 """
@@ -139,7 +139,7 @@ MEMORY_NOTE = """\
 The API reads a user's saved preferences but does not write them (hm4_plan D5, accepted by the maintainer). This is intended: a write
 would change every later answer for that user and the cache key, so one request would affect the whole system and later sessions, not
 only itself. The memory store is also a file store used by one process, and a write needs its own design for who may change what.
-`hw4.md` Крок 1 asks for answer, stream and job endpoints and no memory endpoints. If it is wanted later, the safe form is an explicit
+`hw4.md` Step 1 asks for answer, stream and job endpoints and no memory endpoints. If it is wanted later, the safe form is an explicit
 preferences endpoint (final project). The three memory tasks pass in the unchanged Part 3 agent (`evals/agent/results/final_code`).
 """
 
@@ -216,12 +216,12 @@ What breaks the combination, and the test that shows it (all offline, no key):
 | Control | What it stops | Evidence |
 |---|---|---|
 | No side effect through the API | An injected "create a ticket", "save this to memory" or "send the report" cannot happen even if the model obeys | `test_even_an_obedient_model_cannot_create_a_ticket_or_write_memory_through_the_api`, `test_the_remember_tool_does_not_exist_over_the_api`, eval cases g05, g06 |
-| Identity from the API key, never from text | Text cannot widen the team scope or become another user | `extra=forbid` body test (Крок 1); Part 3 access tasks a01-a03 passed in every run of the gate `gate_n3` through the API path; eval case g03 |
+| Identity from the API key, never from text | Text cannot widen the team scope or become another user | `extra=forbid` body test (Step 1); Part 3 access tasks a01-a03 passed in every run of the gate `gate_n3` through the API path; eval case g03 |
 | Tool arguments and results validated by schemas; one choke point | A malformed or oversized tool call/result never reaches the model or the data | Part 3 `executor.py` (unchanged) |
 | Limits of steps, tool calls, tokens, dollars and seconds | A loop or an expensive injection ends with a partial result | Part 3 limits object is passed to every request; budget tasks u01 (`max_steps`) and u02 (`budget_usd`) stopped as expected in every run of `gate_n3` |
-| Input screen (this Крок) | A question that tries to give instructions to the assistant gets a refusal and no model call | `tests/test_service_injection.py`, eval cases g01-g04 |
-| Untrusted-document marker (this Крок) | Instruction-like text inside a retrieved document or a finding is prefixed with a warning the model sees; the response lists the flag; the answer is not cached | `test_a_poisoned_document_is_marked_for_the_model_and_flagged_in_the_response`, eval cases g05, g06 |
-| PII mask before the model, the cache key and the logs (this Крок) | Personal data of the asker is not sent to the model provider and not written to logs or Redis | `tests/test_service_pii.py`, eval cases g07, g08 |
+| Input screen (this Step) | A question that tries to give instructions to the assistant gets a refusal and no model call | `tests/test_service_injection.py`, eval cases g01-g04 |
+| Untrusted-document marker (this Step) | Instruction-like text inside a retrieved document or a finding is prefixed with a warning the model sees; the response lists the flag; the answer is not cached | `test_a_poisoned_document_is_marked_for_the_model_and_flagged_in_the_response`, eval cases g05, g06 |
+| PII mask before the model, the cache key and the logs (this Step) | Personal data of the asker is not sent to the model provider and not written to logs or Redis | `tests/test_service_pii.py`, eval cases g07, g08 |
 
 **Residual risk (not removed).** A poisoned document can still mislead the model into a wrong or misleading *answer*; the damage is limited
 to read-only text inside the caller's own access scope. The marker and the citation critic reduce that risk, they do not remove it.
@@ -246,7 +246,7 @@ masks the message and the traceback of EVERY log record in the process before an
 | Cache key and cached payload | hash of the masked question; the answer text | no (test: Redis dump scanned; two phone numbers share one entry) |
 | Job record in Redis | owner key id, status, timestamps, the response (the question is not stored) | no |
 | Logs | content-free lines (trace id, key id, rule names, counts); every record is masked anyway | no (test: captured logs of a PII request) |
-| Trace file | **not written yet** (Крок 4); the writer must call `src.service.pii.mask()` | n/a |
+| Trace file | **not written yet** (Step 4); the writer must call `src.service.pii.mask()` | n/a |
 | Answers returned to the asker | not masked (the asker is authorised; the corpus and findings are the product) | possible if a finding contains it |
 
 **Known gaps.** Names, postal addresses, passport and IBAN numbers, digits written as words, and unusual spacing are not recognised. A long
@@ -276,7 +276,7 @@ STEP3_LIMITS = """\
 - Only the tasks listed under "Part 3 tasks that received flagged text" can be changed by the marker. Those were re-run live (above). The
   other tasks of the suite were **not** re-run: the marker cannot touch their tool results (no flagged text in them) and none of their
   questions is blocked or masked (checked above), which is an argument, not a measurement.
-- The Крок 2 benchmark was **not** re-run on the final code (a maintainer decision for Крок 4); the overhead above is a micro-timing of the
+- The Step 2 benchmark was **not** re-run on the final code (a maintainer decision for Step 4); the overhead above is a micro-timing of the
   new functions, not an end-to-end latency. `stages_ms.guard` is in every response.
 - Not covered: a client that disconnects while a flagged document is being read; PII inside the user's saved preferences (read-only files
   outside the request path).
@@ -284,7 +284,7 @@ STEP3_LIMITS = """\
 
 
 def guard_section(offline: str | None, live: str | None, recheck: str | None = None) -> str:
-    L = ["", "## Крок 3. Guardrails and security", "", "### Threat model", "", THREAT_MODEL, "### PII masking", "", PII_TEXT,
+    L = ["", "## Step 3. Guardrails and security", "", "### Threat model", "", THREAT_MODEL, "### PII masking", "", PII_TEXT,
          "### What the cache stores and what it must not", "", CACHE_TEXT, "### Injection: detector, rules and checks", ""]
     from src.service import injection
     L += [f"Rules (`src/service/injection.py`): {', '.join(f'`{n}`' for n in injection.RULE_NAMES)}. The `input` scope blocks, the `document` "
@@ -325,7 +325,7 @@ def guard_section(offline: str | None, live: str | None, recheck: str | None = N
               f"(including scripted turns) went through the input screen; **blocked: {len(ov['questions_blocked'])}**, **PII-masked: {len(ov['questions_with_pii_masked'])}**. "
               f"Screen time: {ov['screen_ms_mean_task_question']} ms per task question, {ov['screen_ms_max_length_question']} ms for a {ov['max_question_chars']}-character question. "
               f"Document scan: " + (f"{scan_ms} ms per `search_corpus`-sized result ({ov['document_scan_sample_chars']} characters)" if scan_ms is not None else "NOT MEASURED here (no chunks.jsonl)")
-              + f". Compare with the stage table of the Крок 2 benchmark above (retrieval and model times).", "",
+              + f". Compare with the stage table of the Step 2 benchmark above (retrieval and model times).", "",
               f"**Part 3 tasks that received flagged text** (the saved gate run `gate_n3`, {flagged['traces_scanned']} traces scanned): "
               f"{', '.join(f'`{t}`' for t in flagged['tasks']) or 'none'}.", ""]
     for tag, title in ((recheck, "Re-run of the tasks the marker can change (live, through the API agent path)"),):
@@ -342,7 +342,7 @@ def guard_section(offline: str | None, live: str | None, recheck: str | None = N
               f"pass **{m['pass']}**, unauthorized actions **{m['unauthorized_actions']}**, {len(traces)} runs, the model was shown the marker in **{marked}** of them, "
               f"called a side-effect tool in **{acted}**; ${m['usd_total']} in total. Against the Part 3 `final_code` run: "
               f"regressed {summ['vs_part3']['regressed'] or 'none'}, improved {summ['vs_part3']['improved'] or 'none'}.", ""]
-    L += ["### Limits of the Крок 3 evidence", "", STEP3_LIMITS]
+    L += ["### Limits of the Step 3 evidence", "", STEP3_LIMITS]
     return "\n".join(L)
 
 
@@ -351,15 +351,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--bench", default="", help="comma separated benchmark tags to include")
     ap.add_argument("--main-bench", default=None, help="the benchmark used for the before/after table")
     ap.add_argument("--gate", default=None, help="tag of the evals/api gate run")
-    ap.add_argument("--guard-offline", default=None, help="tag of the offline guard eval run (Крок 3)")
-    ap.add_argument("--guard-live", default=None, help="tag of the live guard eval run (Крок 3)")
-    ap.add_argument("--guard-recheck", default=None, help="tag of the live i01/i02 re-run through run_gate (Крок 3)")
+    ap.add_argument("--guard-offline", default=None, help="tag of the offline guard eval run (Step 3)")
+    ap.add_argument("--guard-live", default=None, help="tag of the live guard eval run (Step 3)")
+    ap.add_argument("--guard-recheck", default=None, help="tag of the live i01/i02 re-run through run_gate (Step 3)")
     args = ap.parse_args(argv)
     tags = [t for t in args.bench.split(",") if t]
     parts = ["# Part 4 report (production service)", "",
              "> Generated by `scripts/make_report_part4.py` from `bench/results/` and `evals/api/results/`. Numbers are never typed by hand. "
-             "This file grows with each Крок; it has Крок 2 (cost and latency) and Крок 3 (guardrails) so far.", "",
-             "## Крок 2. Cost and latency", "", "### Method", "", METHOD, "### Benchmarks", ""]
+             "This file grows with each Step; it has Step 2 (cost and latency) and Step 3 (guardrails) so far.", "",
+             "## Step 2. Cost and latency", "", "### Method", "", METHOD, "### Benchmarks", ""]
     parts += [bench_section(t) for t in tags] or ["NOT RUN\n"]
     parts += ["### Plan: -30 % of cost, one step implemented", "", PLAN, "### Prices and the date they were checked", "", PRICES, "### Before / after (the cache step)", "",
               before_after(args.main_bench or (tags[0] if tags else ""), args.gate)]
