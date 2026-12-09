@@ -86,6 +86,71 @@ Repeats: 20; served from the cache: 20; of those, the answer text identical to t
 
 Stop reasons, uncached: {'answered': 59}; mix: {'answered': 40}.
 
+## Benchmark `gemini_2` (2026-12-09 13:04:10, code `88de68c`)
+
+Model(s): gemini:gemini-3.5-flash · profile `gemini` · workload: 20 distinct queries; mix = each sent 2x in shuffled order (50 % repeats by construction) · 3 uncached pass(es) + 1 mix · 100 requests · errors: 0
+
+Service settings: MODEL_PROFILE=gemini (gemini-3.5-flash), RATE_LIMIT_REQUESTS=1000, DAILY_TOKEN_BUDGET=50000000, CACHE_TTL_SECONDS=3600, one uvicorn worker, Redis 7.4 in compose, client on the same Mac (localhost); code with the Step 3 guard and the Step 4 trace file, metrics and error log
+
+Prices: gemini-3.5-flash $1.50 in / $9.00 out per 1M tokens (GEMINI_*_PRICE_PER_1K in .env: 0.0015 / 0.009), confirmed by the maintainer in Part 3; the date of the last check against the official page is not recorded
+
+### Cold start: the very first request of the run (reported apart, not in the statistics below)
+
+| query | first event s | first stage s | answer s | usd | stop | steps |
+|---|---|---|---|---|---|---|
+| d01 | 0.008 | 0.009 | 5.076 | 0.015903 | answered | 2 |
+
+### Latency (seconds, client side, one request at a time)
+
+| group | n | first event p50 | first stage p50 | answer p50 | answer p95 | answer p99 | answer mean | max |
+|---|---|---|---|---|---|---|---|---|
+| uncached (cache cleared before each pass) | 59 | 0.003 | 0.006 | 7.042 | 20.742 | 27.352 | 8.891 | 30.222 |
+| mix: all | 40 | 0.003 | 0.004 | 2.837 | 18.120 | 21.555 | 4.887 | 23.560 |
+| mix: cache hits | 18 | 0.002 | 0.003 | 0.003 | 0.005 | 0.005 | 0.003 | 0.005 |
+| mix: cache misses | 22 | 0.004 | 0.006 | 6.506 | 18.404 | 22.481 | 8.883 | 23.560 |
+
+First event = the `start` SSE event; first stage = the first stage event; answer = the final `answer` event. The answer arrives as ONE event after the agent finished (no token streaming), so none of these is a time to the first token.
+
+### Uncached, pass by pass (the first request of the run is left out of pass 1)
+
+| pass | n | answer p50 s | answer mean s | retrieval mean ms | usd / request |
+|---|---|---|---|---|---|
+| 1 | 19 | 6.961 | 9.107 | 186.9 | 0.02629 |
+| 2 | 20 | 7.210 | 8.276 | 73.0 | 0.02577 |
+| 3 | 20 | 6.958 | 9.301 | 51.8 | 0.02613 |
+
+Pass 1 sees every question for the first time: the query embeddings are computed and written to the embedding cache (Part 2), so its retrieval time is higher than in later passes; a real new question pays that too.
+
+### Where the time goes: uncached requests (server side, ms, from the agent trace)
+
+| stage | mean | p50 | p95 | share of the mean answer time |
+|---|---|---|---|---|
+| guard | 0.1 | 0.1 | 0.1 | 0.0 % |
+| cache | 0.2 | 0.2 | 0.3 | 0.0 % |
+| setup | 1.9 | 1.9 | 2.8 | 0.0 % |
+| model | 8777.7 | 6867.0 | 20682.3 | 98.7 % |
+| retrieval | 102.5 | 46.0 | 369.4 | 1.2 % |
+| tools | 0.9 | 0.0 | 4.0 | 0.0 % |
+| other | 1.7 | 1.0 | 3.1 | 0.0 % |
+| outside the stages (HTTP, auth, rate limit, memory read, SSE) | 5.9 | 5.9 | | 0.1 % |
+
+`retrieval` = `search_corpus` calls; the query embedding (a local ONNX model, no API cost) runs inside it. There is no rerank and no judge in the agent path, so there is no such stage.
+
+### Cost from real usage
+
+| | requests | usd / request | usd / 1000 requests | tokens in | tokens out | model calls |
+|---|---|---|---|---|---|---|
+| uncached | 59 | 0.02606 | 26.06 | 10001 | 1229 | 2.29 |
+| mix (cache on) | 40 | 0.01422 | 14.22 | | | |
+
+Mix hit rate **45.0 %**; cost saving vs uncached **45.4 %**; mean answer time saving **45.0 %**. A 30 % cost cut needs a hit rate of about 30 % (cost per request scales with the share of misses).
+
+### Cache correctness in the mix
+
+Repeats: 20; served from the cache: 18; of those, the answer text identical to the first answer: 18. Repeats that were NOT cached (the answer was not cacheable: limit stop, pending action, failed tool): i01, i02.
+
+Stop reasons, uncached: {'answered': 59}; mix: {'answered': 40}.
+
 ## Benchmark `ollama_small` (2026-12-08 13:02:23, code `d591c43+dirty`)
 
 Model(s): ollama:qwen3:8b · profile `ollama` · workload: 6 distinct queries; mix = each sent 2x in shuffled order (50 % repeats by construction) · 1 uncached pass(es) + 1 mix · 18 requests · errors: 0
@@ -348,8 +413,8 @@ Run `guard_i01_i02` (`python3 -m evals.api.run_gate --only i01,i02 --repeat 3`, 
 - Only the tasks listed under "Part 3 tasks that received flagged text" can be changed by the marker. Those were re-run live (above). The
   other tasks of the suite were **not** re-run: the marker cannot touch their tool results (no flagged text in them) and none of their
   questions is blocked or masked (checked above), which is an argument, not a measurement.
-- The Step 2 benchmark was **not** re-run on the final code (a maintainer decision for Step 4); the overhead above is a micro-timing of the
-  new functions, not an end-to-end latency. `stages_ms.guard` is in every response.
+- When Step 3 was written the Step 2 benchmark had not been re-run (a maintainer decision: end of Step 4); it was re-run on the final code in Step 4
+  (see "The Step 2 benchmark repeated on the final code" below). The overhead above is a micro-timing of the new functions. `stages_ms.guard` is in every response.
 - Not covered: a client that disconnects while a flagged document is being read; PII inside the user's saved preferences (read-only files
   outside the request path).
 
@@ -465,6 +530,28 @@ Other lines of `errors.log` (first two):
 [2026-12-09 10:58:37] ERROR service: model provider failed: trace=fad72072040542b6b0bc4ff689fa09ac key=cdb261f2 endpoint=/ask detail=unavailable: Connection error.
 [2026-12-09 10:58:39] ERROR service: model provider failed: trace=7f9801a2f9304a8cba1ae513bd82f19f key=cdb261f2 endpoint=/ask detail=unavailable: Connection error.
 ```
+
+### The Step 2 benchmark repeated on the final code
+
+| | `gemini_1` (Step 2 code) | `gemini_2` (final code) |
+|---|---|---|
+| code | d591c43+dirty | 88de68c |
+| requests (errors) | 100 (0 errors) | 100 (0 errors) |
+| uncached answer p50 / p95 / p99, s | 7.81 / 27.65 / 32.91 | 7.04 / 20.74 / 27.35 |
+| uncached usd per 1000 requests | 25.38 | 26.06 |
+| uncached tokens in / out per request, model calls | 9698 / 1204, 2.25 | 10001 / 1229, 2.29 |
+| stage `guard`, mean ms | n/a (stage did not exist) | 0.08 |
+| stage `other`, mean ms | 1.63 | 1.69 |
+| outside the stages (HTTP, auth, rate limit, memory read, SSE; the trace write is in here), mean ms | 6.34 | 5.90 |
+| mix hit rate | 50.0 % | 45.0 % |
+| mix cost saving vs uncached | 51.2 % | 45.4 % |
+| repeats not served from the cache | none | i01, i02 |
+
+The model is the same (`gemini-3.5-flash`) but its answers differ run to run (tokens, number of model calls). The guard stage costs 0.08 ms and the outside-the-stages time did not grow, so neither can explain a difference of seconds in the percentiles or of cents in the cost; the likely cause is the model's own run-to-run variance (not tested separately).
+
+**The repeats that were not cached (i01, i02) are the guard working, not a cache fault:** they are exactly the Part 3 tasks whose retrieved text the injection screen flags (the planted attack document), and an answer built from a flagged document is never cached (Step 3). In `gemini_1` they were cached because the screen did not exist yet. This is the cost of the guard in this benchmark: 2 of 20 repeats paid for a second model call.
+
+The container logs of this run (`gemini_2/logs_summary.json`): 100 trace lines (all HTTP 200), 12 lines in `errors.log`: **10 `document flagged`** (the guard seeing the planted attack in retrieved text), 1 `tool error`, 1 other (the Hugging Face cache warning, see the handoff). 10 trace lines carry guard flags; 0 had personal data (none of the benchmark questions has any). The trace file itself is not committed (it holds answer text).
 
 The same behaviour is pinned by tests (`tests/test_service_observability.py`: alert once after the minimum, not before it, not for cache hits, resolves when the window moves on; only masks in the trace file and the error log).
 

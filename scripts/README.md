@@ -15,9 +15,9 @@ build the generated reports, one builds the corpus, one guards commit identity, 
 ## How to run
 
 ```bash
-# Part 4 report (Steps 2, 3 and 4). Every number is read from saved files; a missing result prints "NOT RUN", never a guess.
-python3 scripts/make_report_part4.py --bench gemini_1,ollama_small --main-bench gemini_1 \
-    --guard-offline guard_offline --guard-live guard_live --guard-recheck guard_i01_i02 --obs healthy,outage,limits,ollama_healthy,ollama_outage
+# Part 4 report (Steps 2, 3 and 4; `--rerun gemini_1,gemini_2` adds the Step 4 re-run table). Every number is read from saved files; a missing result prints "NOT RUN", never a guess.
+python3 scripts/make_report_part4.py --bench gemini_1,gemini_2,ollama_small --main-bench gemini_1 \
+    --guard-offline guard_offline --guard-live guard_live --guard-recheck guard_i01_i02 --obs healthy,outage,limits,ollama_healthy,ollama_outage --rerun gemini_1,gemini_2
 #   --bench          benchmark folders in bench/results/ (comma separated)     --main-bench   the one used for the before/after table
 #   --gate           an evals/api/results/<tag> gate run (optional)            --guard-*      folders in evals/api/results/
 

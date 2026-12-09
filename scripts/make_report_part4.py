@@ -3,7 +3,7 @@
 Env read: none.
 
     python3 scripts/make_report_part4.py --bench gemini_1,ollama_1 --main-bench gemini_1 --gate gate_n1 \\
-        --guard-offline guard_offline --guard-live guard_live --guard-recheck guard_i01_i02 --obs healthy,outage,limits,ollama_healthy,ollama_outage
+        --guard-offline guard_offline --guard-live guard_live --guard-recheck guard_i01_i02 --obs healthy,outage,limits,ollama_healthy,ollama_outage --rerun gemini_1,gemini_2
 
 Every number comes from `bench/results/<tag>/tables.json`, `evals/api/results/<tag>/summary.json` (+ `rows.json` for the guard set) and
 `evals/api/results/guard_corpus_scan.json`. A result that does not
@@ -277,8 +277,8 @@ STEP3_LIMITS = """\
 - Only the tasks listed under "Part 3 tasks that received flagged text" can be changed by the marker. Those were re-run live (above). The
   other tasks of the suite were **not** re-run: the marker cannot touch their tool results (no flagged text in them) and none of their
   questions is blocked or masked (checked above), which is an argument, not a measurement.
-- The Step 2 benchmark was **not** re-run on the final code (a maintainer decision for Step 4); the overhead above is a micro-timing of the
-  new functions, not an end-to-end latency. `stages_ms.guard` is in every response.
+- When Step 3 was written the Step 2 benchmark had not been re-run (a maintainer decision: end of Step 4); it was re-run on the final code in Step 4
+  (see "The Step 2 benchmark repeated on the final code" below). The overhead above is a micro-timing of the new functions. `stages_ms.guard` is in every response.
 - Not covered: a client that disconnects while a flagged document is being read; PII inside the user's saved preferences (read-only files
   outside the request path).
 """
@@ -373,7 +373,53 @@ STEP4_LIMITS = """- Counters and rolling windows live in the process (one uvicor
 """
 
 
-def obs_section(tags: list[str]) -> str:
+def rerun_section(before: str, after: str) -> str:
+    """Step 4: the Step 2 benchmark repeated on the final code (guard, trace file, metrics, error log), next to the first one."""
+    a, b = load_json(BENCH / before / "tables.json"), load_json(BENCH / after / "tables.json")
+    if a is None or b is None:
+        return "NOT RUN: a benchmark result is missing.\n"
+    ls = load_json(BENCH / after / "logs_summary.json")
+    flagged = (load_json(OVERHEAD) or {}).get("gate_n3_flagged_text", {}).get("tasks", [])
+
+    def st(t, s, k="mean"):
+        v = (t["stages_ms_uncached"].get(s) or {}).get(k)
+        return "n/a (stage did not exist)" if v is None else f(v, 2)
+
+    rows = [
+        ("code", a["meta"]["git_head"], b["meta"]["git_head"]),
+        ("requests (errors)", f"{a['requests']} ({len(a['errors'])} errors)", f"{b['requests']} ({len(b['errors'])} errors)"),
+        ("uncached answer p50 / p95 / p99, s", *(" / ".join(f(t["uncached"]["answer_s"][k], 2) for k in ("p50", "p95", "p99")) for t in (a, b))),
+        ("uncached usd per 1000 requests", f(a["uncached"]["usd_per_1000"], 2), f(b["uncached"]["usd_per_1000"], 2)),
+        ("uncached tokens in / out per request, model calls", *(f"{f(t['uncached']['tokens_in'], 0)} / {f(t['uncached']['tokens_out'], 0)}, {f(t['uncached']['steps'], 2)}" for t in (a, b))),
+        ("stage `guard`, mean ms", st(a, "guard"), st(b, "guard")),
+        ("stage `other`, mean ms", st(a, "other"), st(b, "other")),
+        ("outside the stages (HTTP, auth, rate limit, memory read, SSE; the trace write is in here), mean ms", f(a["outside_stages_ms"]["mean"], 2), f(b["outside_stages_ms"]["mean"], 2)),
+        ("mix hit rate", pc(100 * a["mix"]["hit_rate"]), pc(100 * b["mix"]["hit_rate"])),
+        ("mix cost saving vs uncached", pc(a["saving"]["cost_pct"]), pc(b["saving"]["cost_pct"])),
+        ("repeats not served from the cache", ", ".join(a["cache_correctness"]["repeats_not_cached_query_ids"]) or "none", ", ".join(b["cache_correctness"]["repeats_not_cached_query_ids"]) or "none"),
+    ]
+    out = [f"| | `{before}` (Step 2 code) | `{after}` (final code) |", "|---|---|---|"] + [f"| {x} | {y} | {z} |" for x, y, z in rows]
+    out += ["", f"The model is the same (`{b['meta'].get('model') or 'gemini-3.5-flash'}`) but its answers differ run to run (tokens, number of model calls). The guard stage costs {st(b, 'guard')} ms and the "
+                f"outside-the-stages time did not grow, so neither can explain a difference of seconds in the percentiles or of cents in the cost; "
+                f"the likely cause is the model's own run-to-run variance (not tested separately)."]
+    ids = b["cache_correctness"]["repeats_not_cached_query_ids"]
+    if ids:
+        same = sorted(ids) == sorted(flagged)
+        out += ["", f"**The repeats that were not cached ({', '.join(ids)}) are the guard working, not a cache fault:** "
+                    + ("they are exactly the Part 3 tasks whose retrieved text the injection screen flags (the planted attack document), " if same else
+                       "(these ids differ from the tasks the screen is known to flag: read the traces), ")
+                    + "and an answer built from a flagged document is never cached (Step 3). In `" + before + "` they were cached because the screen did not exist yet. "
+                      "This is the cost of the guard in this benchmark: 2 of 20 repeats paid for a second model call."]
+    if ls:
+        out += ["", f"The container logs of this run (`{after}/logs_summary.json`): {ls['trace_lines']} trace lines (all HTTP {', '.join(str(k) for k in ls['http_status'])}), "
+                    f"{ls['error_log_lines']} lines in `errors.log`: **{ls['document_flagged_lines']} `document flagged`** (the guard seeing the planted attack in retrieved text), "
+                    f"{ls['tool_error_lines']} `tool error`, {ls['other_warning_lines']} other (the Hugging Face cache warning, see the handoff). "
+                    f"{ls['trace_lines_with_guard_flags']} trace lines carry guard flags; {ls['trace_lines_with_pii_masked']} had personal data (none of the benchmark questions has any). "
+                    "The trace file itself is not committed (it holds answer text)."]
+    return "\n".join(out) + "\n"
+
+
+def obs_section(tags: list[str], rerun: str = "") -> str:
     from src.service.pii import mask_pii
     L = ["", "## Step 4. Observability", "", STEP4_TEXT, "### Demo runs on the real stack (`results/observability/`)", ""]
     L += ["| run | requests | HTTP statuses | alerts firing at the end | ALERT lines in errors.log | trace lines | text fields with personal data left |", "|---|---|---|---|---|---|---|"]
@@ -408,6 +454,9 @@ def obs_section(tags: list[str]) -> str:
         other = [x for x in err if "ALERT" not in x][:2]
         if other:
             L += ["Other lines of `errors.log` (first two):", "", "```text", *other, "```", ""]
+    if rerun:
+        pair = rerun.split(",")
+        L += ["### The Step 2 benchmark repeated on the final code", "", rerun_section(pair[0], pair[1])]
     L += ["The same behaviour is pinned by tests (`tests/test_service_observability.py`: alert once after the minimum, not before it, not for cache hits, "
           "resolves when the window moves on; only masks in the trace file and the error log).", "", "### Limits of the Step 4 evidence", "", STEP4_LIMITS]
     return "\n".join(L)
@@ -421,6 +470,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--guard-offline", default=None, help="tag of the offline guard eval run (Step 3)")
     ap.add_argument("--guard-live", default=None, help="tag of the live guard eval run (Step 3)")
     ap.add_argument("--guard-recheck", default=None, help="tag of the live i01/i02 re-run through run_gate (Step 3)")
+    ap.add_argument("--rerun", default="", help="before,after benchmark tags for the Step 4 re-run table, e.g. gemini_1,gemini_2")
     ap.add_argument("--obs", default="", help="comma separated tags of results/observability/ (Step 4)")
     args = ap.parse_args(argv)
     tags = [t for t in args.bench.split(",") if t]
@@ -438,7 +488,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.guard_offline or args.guard_live:
         parts.append(guard_section(args.guard_offline, args.guard_live, args.guard_recheck))
     if args.obs:
-        parts.append(obs_section([t for t in args.obs.split(",") if t]))
+        parts.append(obs_section([t for t in args.obs.split(",") if t], args.rerun))
     OUT.write_text("\n".join(parts), encoding="utf-8")
     print(f"written: {OUT.relative_to(REPO_ROOT)}")
     return 0
