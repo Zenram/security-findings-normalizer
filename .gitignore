@@ -98,3 +98,5 @@ logs/
 # The demo outputs for the HW4 check (alert firing, sample trace) ARE committed for now; to stop tracking them later,
 # uncomment the next line and run `git rm -r --cached results/observability`.
 # results/observability/
+# The demo error logs would be hit by the `*.log` rule above (the last matching rule wins), so they are re-included here; if you uncomment the line above, delete this one too.
+!results/observability/**/*.log
