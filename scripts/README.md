@@ -5,7 +5,8 @@ build the generated reports, one builds the corpus, one guards commit identity, 
 
 | Script | What it does | Needs | Cost | Writes |
 |---|---|---|---|---|
-| `make_report_part4.py` | Generates **`REPORT_PART4.md`** (Part 4 report: benchmark, cost, evals gate, Step 3 guardrails) from saved result files. | the result folders you name | free | `REPORT_PART4.md` |
+| `make_report_part4.py` | Generates **`REPORT_PART4.md`** (Part 4 report: benchmark, cost, evals gate, Step 3 guardrails, Step 4 observability) from saved result files. | the result folders you name | free | `REPORT_PART4.md` |
+| `observability_demo.py` | Sends N questions to a RUNNING service (use `MODEL_PROFILE=fake`) and saves `/metrics` before and after; prints which alerts are firing. The logs are copied out of the container by the caller (`results/observability/README.md`). | `DEMO_API_KEY`, a running stack | free with the fake model | `results/observability/<name>/` |
 | `make_report_part3.py` | Generates **`REPORT_PART3.md`** (Part 3 agent report) from `evals/agent/results/`. | saved results | free | `REPORT_PART3.md` |
 | `fetch_corpus.py` | Builds the public RAG corpus (`data/corpus/`): downloads PDFs/HTML, renders CVE advisories from NVD, writes the manifest. The corpus is already committed; this is the fallback if a source URL disappears. | network (`NVD_API_KEY` optional) | free | `data/corpus/` |
 | `check_commit_identity.py` | Fails if a commit in a range has an author or committer identity the repo does not allow (no private mailbox in public history). Used by the pre-push hook and the `commit-identity` workflow. | git | free | nothing (never prints an e-mail) |
@@ -14,9 +15,9 @@ build the generated reports, one builds the corpus, one guards commit identity, 
 ## How to run
 
 ```bash
-# Part 4 report (Steps 2 and 3). Every number is read from saved files; a missing result prints "NOT RUN", never a guess.
-python3 scripts/make_report_part4.py --bench gemini_1,ollama_small --main-bench gemini_1 \
-    --guard-offline guard_offline --guard-live guard_live --guard-recheck guard_i01_i02
+# Part 4 report (Steps 2, 3 and 4; `--rerun gemini_1,gemini_2` adds the Step 4 re-run table). Every number is read from saved files; a missing result prints "NOT RUN", never a guess.
+python3 scripts/make_report_part4.py --bench gemini_1,gemini_2,ollama_small --main-bench gemini_1 \
+    --guard-offline guard_offline --guard-live guard_live --guard-recheck guard_i01_i02 --obs healthy,outage,limits,ollama_healthy,ollama_outage --rerun gemini_1,gemini_2
 #   --bench          benchmark folders in bench/results/ (comma separated)     --main-bench   the one used for the before/after table
 #   --gate           an evals/api/results/<tag> gate run (optional)            --guard-*      folders in evals/api/results/
 

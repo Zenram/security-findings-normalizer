@@ -1,0 +1,41 @@
+{
+ "tag": "gemini_2",
+ "started": "2026-12-09 13:04:10",
+ "url": "http://127.0.0.1:8000",
+ "health": {
+  "status": "ok",
+  "redis": "ok",
+  "model_profile": "gemini"
+ },
+ "passes": 3,
+ "copies": 2,
+ "seed": 7,
+ "n_queries": 20,
+ "query_ids": [
+  "d01",
+  "d02",
+  "f01",
+  "f02",
+  "m01",
+  "m02",
+  "n01",
+  "n02",
+  "x01",
+  "x02",
+  "b01",
+  "c01",
+  "c02",
+  "k01",
+  "k02",
+  "i01",
+  "i02",
+  "fb01",
+  "a01",
+  "a02"
+ ],
+ "git_head": "88de68c",
+ "max_usd": 3.0,
+ "price_note": "gemini-3.5-flash $1.50 in / $9.00 out per 1M tokens (GEMINI_*_PRICE_PER_1K in .env: 0.0015 / 0.009), confirmed by the maintainer in Part 3; the date of the last check against the official page is not recorded",
+ "service_note": "MODEL_PROFILE=gemini (gemini-3.5-flash), RATE_LIMIT_REQUESTS=1000, DAILY_TOKEN_BUDGET=50000000, CACHE_TTL_SECONDS=3600, one uvicorn worker, Redis 7.4 in compose, client on the same Mac (localhost); code with the Step 3 guard and the Step 4 trace file, metrics and error log",
+ "workload": "20 distinct queries; mix = each sent 2x in shuffled order (50 % repeats by construction)"
+}

@@ -41,6 +41,7 @@ Careful:
 | Same agent suite through the API path (28 tasks) | `evals/api/results/gate_n1`, `gate_n3` (+ `evals/api/failure_analysis.json`) | `python3 -m evals.api.run_gate` | 4 |
 | Is Part 2 still green on the Part 4 code? | `evals/api/results/part2_gate/` | `python3 main.py --evals --gate` | 4 |
 | How fast and how expensive is the service? | `bench/results/<tag>/` (`requests.jsonl`, `tables.json`, `tables.md`) | `python3 -m bench.run_bench`, `python3 -m bench.report` | 4 |
+| What does the service log, and does the alert fire? | `results/observability/<run>/` (`traces.jsonl`, `errors.log`, `metrics_*.json`) | `scripts/observability_demo.py` + `docker compose cp` (see its README) | 4 |
 | Do the guardrails (PII, injection, side effects, limits) work? | `evals/api/results/guard_offline`, `guard_live`, `guard_i01_i02`, `guard_corpus_scan.json`, `guard_overhead.json` | `python3 -m evals.api.run_guard`, `run_gate`, `scan_corpus`, `measure_guard` | 4 |
 | The reports | `REPORT_PART1.md` … `REPORT_PART4.md` (Parts 3-4 are generated from the folders above) | `scripts/make_report_part3.py`, `scripts/make_report_part4.py` | 3, 4 |
 

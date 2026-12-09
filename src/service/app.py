@@ -35,8 +35,9 @@ from src.agent.runtime import DEFAULT_SYSTEM_VERSION, DEFAULT_TOOLS_VERSION
 from src.config import REPO_ROOT
 from src.mcp_server.store import FindingsStore
 from src.service import cache as answer_cache
-from src.service import injection, jobs, ratelimit
+from src.service import injection, jobs, logsetup, ratelimit
 from src.service.deps import get_model, get_principal
+from src.service.metrics import AlertConfig, Metrics, MetricsMiddleware
 from src.service.models import BridgeChatModel, build_client
 from src.service.pii import install_log_masking
 from src.service.ratelimit import StoreUnavailable
@@ -44,6 +45,7 @@ from src.service.runner import LockedRetriever, run_agent_sync, stage_timings
 from src.service.schemas import (AskRequest, AskResponse, GuardFlag, HealthResponse, JobCreated, JobStatus, ToolUse)
 from src.service.screen import BLOCKED_STOP, GuardStats, Screened, screen_question
 from src.service.settings import Principal, Settings, SettingsError
+from src.service.trace import TraceWriter, rejection_record, trace_record
 
 log = logging.getLogger("service")
 RETRY_AFTER_PROVIDER = 30     # seconds: what a client should wait when the model provider is down
@@ -82,6 +84,10 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
         install_log_masking()                                        # every log record of the process is masked
         st = app.state
         st.guard_stats = GuardStats()
+        st.metrics = Metrics(AlertConfig(cfg.alert_error_rate, cfg.alert_window_seconds, cfg.alert_min_requests,
+                                         cfg.alert_budget_fraction))
+        st.traces = TraceWriter(cfg.log_dir)
+        error_log = logsetup.install_error_log(cfg.log_dir) if cfg.log_dir else None   # WARNING+ of the process -> errors.log
         st.settings, st.limits = cfg, cfg.agent_limits()
         st.system_version, st.tools_version = DEFAULT_SYSTEM_VERSION, DEFAULT_TOOLS_VERSION
         st.model_client = model_client or build_client(cfg)
@@ -106,8 +112,10 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
         finally:
             await st.redis.aclose()
             await st.model_client.aclose()
+            logsetup.remove_error_log(error_log)
 
     app = FastAPI(title="Security findings agent", version="0.1.0", lifespan=lifespan)
+    app.add_middleware(MetricsMiddleware)
 
     # ------------------------------------------------------------------ health
 
@@ -124,20 +132,33 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
 
     # ------------------------------------------------------------------ shared steps
 
-    async def admit(state, principal: Principal) -> None:
+    async def refuse(state, principal: Principal, endpoint: str, status: int, reason: str) -> None:
+        """A request the gateway turned away: count it, log it (errors.log) and leave a trace line."""
+        state.metrics.record_refusal(reason)
+        trace_id = uuid.uuid4().hex
+        log.warning("request refused: trace=%s key=%s endpoint=%s status=%d reason=%s", trace_id, principal.key_id,
+                    endpoint, status, reason)
+        await asyncio.to_thread(state.traces.write, rejection_record(
+            trace_id=trace_id, endpoint=endpoint, key_id=principal.key_id, team=principal.team, http_status=status,
+            stop=reason))
+
+    async def admit(state, principal: Principal, endpoint: str = "/ask") -> None:
         """Rate limit, then daily budget. Raises 429 (with Retry-After) or 503 when Redis is unreachable."""
         cfg = state.settings
         try:
             d = await ratelimit.check_rate(state.redis, principal.key_id, cfg.rate_limit_requests,
                                            cfg.rate_limit_window_seconds)
             if not d.allowed:
+                await refuse(state, principal, endpoint, 429, "rate_limited")
                 raise HTTPException(429, "rate limit exceeded", headers={"Retry-After": str(d.retry_after)})
             d = await ratelimit.check_budget(state.redis, principal.key_id, cfg.daily_token_budget)
             if not d.allowed:
+                await refuse(state, principal, endpoint, 429, "budget_exhausted")
                 raise HTTPException(429, "daily token budget for this API key is used up",
                                     headers={"Retry-After": str(d.retry_after)})
         except StoreUnavailable as e:
             log.error("rate limit store unavailable: %s", type(e.__cause__ or e).__name__)
+            await refuse(state, principal, endpoint, 503, "store_unavailable")
             raise HTTPException(503, "the service cannot meter usage right now; retry later",
                                 headers={"Retry-After": "10"}) from e
 
@@ -160,14 +181,32 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
             steps=0, tools_used=[], stages_ms={"guard": scr.ms}, pii_masked=scr.pii,
             guard_flags=[GuardFlag(where="input", rules=rules)])
 
+    async def observe(state, principal: Principal, endpoint: str, resp: AskResponse, scr: Screened,
+                      agent_trace: dict | None = None, http_status: int = 200) -> None:
+        """Metrics, error-log lines and one trace line for a finished request (the question in it is the masked one)."""
+        state.metrics.record_answer(resp)
+        if resp.stop == "model_error":
+            log.error("model provider failed: trace=%s key=%s endpoint=%s detail=%s", resp.trace_id, principal.key_id,
+                      endpoint, resp.stop_detail)
+        for t in resp.tools_used:
+            if t.status not in ("ok", "needs_confirmation"):
+                log.warning("tool error: trace=%s key=%s tool=%s status=%s", resp.trace_id, principal.key_id, t.name,
+                            t.status)
+        await asyncio.to_thread(state.traces.write, trace_record(
+            resp, endpoint=endpoint, key_id=principal.key_id, team=principal.team, question=scr.question,
+            http_status=http_status, agent_trace=agent_trace))
+
     async def answer(state, principal: Principal, model: ChatModel, scr: Screened, trace_id: str, *,
-                     use_cache: bool = True, emit=None, cache_key: str | None = None) -> AskResponse:
+                     use_cache: bool = True, emit=None, cache_key: str | None = None,
+                     endpoint: str = "/ask") -> AskResponse:
         """Screen result -> cache -> agent -> budget -> cache store. Raises 503 when the provider failed."""
         state.guard_stats.record_screen(scr)
         if scr.pii:
             log.info("pii masked: trace=%s counts=%s", trace_id, scr.pii)
         if scr.blocked:
-            return blocked_response(state, principal, scr, trace_id, emit)
+            resp = blocked_response(state, principal, scr, trace_id, emit)
+            await observe(state, principal, endpoint, resp, scr)
+            return resp
         question = scr.question
         t0 = time.perf_counter()
         key = cache_key or (await key_for(state, principal, model, question) if use_cache else None)
@@ -177,10 +216,12 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
                 if emit:
                     emit({"stage": "cache", "status": "hit"})
                 took = time.perf_counter() - t0
-                return AskResponse(trace_id=trace_id, cache="hit", tokens_in=0, tokens_out=0, usd=0.0,
+                resp = AskResponse(trace_id=trace_id, cache="hit", tokens_in=0, tokens_out=0, usd=0.0,
                                    seconds=round(took, 4), partial=None, pending_action=None,
                                    stages_ms={"guard": scr.ms, "cache": round(took * 1000, 1)},
                                    pii_masked=scr.pii, **hit)
+                await observe(state, principal, endpoint, resp, scr)
+                return resp
         cache_ms = (time.perf_counter() - t0) * 1000
         if isinstance(model, BridgeChatModel) and emit:
             model.on_call = emit
@@ -191,16 +232,19 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
             log.warning("document flagged: trace=%s key=%s flags=%s", trace_id, principal.key_id,
                         [(f.tool, f.rules) for f in resp.guard_flags])
         if trace["stop"] == "model_error":
+            await observe(state, principal, endpoint, resp, scr, trace, http_status=503)
             raise HTTPException(503, "the model provider is unavailable; retry later",
                                 headers={"Retry-After": str(RETRY_AFTER_PROVIDER)})
         await _charge(state, principal, resp)
+        await observe(state, principal, endpoint, resp, scr, trace)
         if key and answer_cache.cacheable(trace):
             await answer_cache.put(state.redis, key, resp, state.settings.cache_ttl_seconds)
         return resp
 
     async def _charge(state, principal: Principal, resp: AskResponse) -> None:
         try:
-            await ratelimit.add_usage(state.redis, principal.key_id, resp.tokens_in + resp.tokens_out)
+            total = await ratelimit.add_usage(state.redis, principal.key_id, resp.tokens_in + resp.tokens_out)
+            state.metrics.note_budget(principal.key_id, total, state.settings.daily_token_budget)
         except StoreUnavailable:
             log.error("could not record token usage for key %s", principal.key_id)   # the answer is already paid for
 
@@ -210,7 +254,7 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
     async def ask(body: AskRequest, request: Request, principal: Principal = Depends(get_principal),
                   model: ChatModel = Depends(get_model)):
         state = request.app.state
-        await admit(state, principal)
+        await admit(state, principal, "/ask")
         return await answer(state, principal, model, screen_question(body.question), uuid.uuid4().hex)
 
     # ------------------------------------------------------------------ /ask/stream (SSE)
@@ -220,7 +264,7 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
                          model: ChatModel = Depends(get_model)):
         """SSE: start, stage events, answer, done; 401/422/429/503 keep their status because checks run before the stream."""
         state = request.app.state
-        await admit(state, principal)
+        await admit(state, principal, "/ask/stream")
         trace_id = uuid.uuid4().hex
         scr = screen_question(body.question)
         key = None if scr.blocked else await key_for(state, principal, model, scr.question)
@@ -238,7 +282,8 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
 
         async def events():
             yield _sse("start", {"trace_id": trace_id})
-            task = asyncio.create_task(answer(state, principal, model, scr, trace_id, emit=emit, cache_key=key))
+            task = asyncio.create_task(answer(state, principal, model, scr, trace_id, emit=emit, cache_key=key,
+                                               endpoint="/ask/stream"))
             task.add_done_callback(lambda _t: emit({"stage": "__end__"}))
             finished = False
             try:
@@ -272,7 +317,7 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
     async def create_job(body: AskRequest, request: Request, background: BackgroundTasks,
                          principal: Principal = Depends(get_principal), model: ChatModel = Depends(get_model)):
         state = request.app.state
-        await admit(state, principal)
+        await admit(state, principal, "/jobs")
         try:
             job_id = await jobs.create(state.redis, principal.key_id)
         except StoreUnavailable as e:
@@ -281,9 +326,10 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
         return JobCreated(job_id=job_id, status=jobs.QUEUED, status_url=f"/jobs/{job_id}")
 
     async def _run_job(state, job_id: str, principal: Principal, model: ChatModel, scr: Screened) -> None:
+        state.metrics.job_started()
         try:
             await jobs.update(state.redis, job_id, status=jobs.RUNNING)
-            resp = await answer(state, principal, model, scr, job_id, use_cache=False)
+            resp = await answer(state, principal, model, scr, job_id, use_cache=False, endpoint="/jobs")
             await jobs.update(state.redis, job_id, status=jobs.DONE, finished_at=f"{time.time():.3f}",
                               result=resp.model_dump_json())
         except HTTPException as e:
@@ -291,6 +337,8 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
         except Exception as e:                                        # never leak internals into the job record
             log.exception("job %s crashed", job_id)
             await _fail_job(state, job_id, "internal error")
+        finally:
+            state.metrics.job_finished()
 
     async def _fail_job(state, job_id: str, message: str) -> None:
         try:
@@ -311,6 +359,20 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
         return JobStatus(job_id=job_id, status=data["status"], created_at=float(data["created_at"]),
                          finished_at=float(data["finished_at"]) if data.get("finished_at") else None,
                          result=result, error=data.get("error"))
+
+    # ------------------------------------------------------------------ metrics
+
+    @app.get("/metrics")
+    async def metrics(request: Request, principal: Principal = Depends(get_principal)):
+        """Four signals as JSON. Process-wide counters (no question or answer text); `budget` is the caller's own key."""
+        state = request.app.state
+        limit = state.settings.daily_token_budget
+        try:
+            used = await ratelimit.used_today(state.redis, principal.key_id)
+            budget = {"used_tokens": used, "limit_tokens": limit, "used_share": round(used / limit, 4)}
+        except StoreUnavailable:
+            budget = None                                              # Redis is down: say so instead of guessing
+        return state.metrics.snapshot(guard=state.guard_stats.snapshot(), budget=budget)
 
     return app
 

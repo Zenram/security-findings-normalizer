@@ -70,16 +70,18 @@ async def check_budget(redis, key_id: str, daily_tokens: int, now: datetime | No
     return Decision(True)
 
 
-async def add_usage(redis, key_id: str, tokens: int, now: datetime | None = None) -> None:
+async def add_usage(redis, key_id: str, tokens: int, now: datetime | None = None) -> int:
+    """Adds the tokens of one request; returns today's total for the key (the metrics alert reads it)."""
     if tokens <= 0:
-        return
+        return await used_today(redis, key_id, now)
     now = now or _utc_now()
     key = _budget_key(key_id, now)
     try:
         async with redis.pipeline(transaction=True) as pipe:
             pipe.incrby(key, tokens)
             pipe.expire(key, 2 * 86400)                       # the key is per day; keep it a little longer than that
-            await pipe.execute()
+            total, _ = await pipe.execute()
+        return int(total)
     except (redis_exc.RedisError, OSError, TimeoutError) as e:
         raise StoreUnavailable(str(e)) from e
 
