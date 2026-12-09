@@ -1,6 +1,29 @@
-# `src/` — implementation map
+# `src/` — implementation map (Parts 1-4)
 
-Brief guide to what each file does. The pipeline per document is:
+One package, four layers. Each layer was added on top of the previous one and wraps it instead of rewriting it:
+
+```
+Part 4  service/      FastAPI: auth, rate limit, cache, SSE, jobs, PII mask, injection screen   (HTTP in, JSON out)
+           │ runs, in a worker thread, ONE request through
+Part 3  agent/        tool-calling loop with hard limits, one tool choke-point, side-effect guard, memory
+           │ calls its tools                                      │ reads findings through
+Part 2  rag/          ingest → chunk → embed → hybrid retrieve → cited answer      mcp_server/ (read-only, team-scoped store)
+                                                                                    │ over the committed snapshot results/corpus/
+Part 1  extract / parsers / models / normalize / evaluate: raw reports → validated findings (the snapshot above)
+```
+
+| Folder / file | Part | What it is | Docs |
+|---|---|---|---|
+| `config.py`, `models/`, `parsers/`, `routing.py`, `prompts.py`, `extract.py`, `validate.py`, `normalize.py`, `evaluate.py`, `cost.py`, `golden.py`, `corpus.py`, `runner.py`, `main.py` | 1 | Structured extraction and its measurement (the table below). | this file |
+| `rag/` | 2 | Retrieval-augmented answering over the public corpus, with sources and honest refusal. | `rag/README.md`, `evals/README.md` |
+| `agent/` | 3 | The agent: loop, limits, executor, guard, faults, memory, critic, tools, MCP client. | `REPORT_PART3.md`, `QUICKSTART_PART3.md`, `AGENTS.md` |
+| `mcp_server/` | 3 | The findings gateway: a read-only, team-scoped store and an MCP server over it. | `REPORT_PART3.md` |
+| `service/` | 4 | The agent as an HTTP service plus the guardrails. | `REPORT_PART4.md`, `AGENTS.md` |
+
+Dependency rule: a layer may import the ones below it, never above (`agent/` does not import `service/`, `rag/` does not import
+`agent/`). Part 1-3 code is **wrapped, not changed** by Part 4; the Part 2 numbers (`evals/baseline.json`) and `models/base.py` stay frozen.
+
+## Part 1 — extraction files
 
 ```
 raw text ─► routing.detect_source ─► PARSER path (aspm)   ─┐
@@ -10,8 +33,6 @@ raw text ─► routing.detect_source ─► PARSER path (aspm)   ─┐
             ─► normalize (code table assigns enums) ─► schema-validate
             ─► 1 repair if invalid, else "failed" ─► evaluate vs golden
 ```
-
-## Files
 
 | File | Responsibility |
 |---|---|
@@ -34,19 +55,74 @@ raw text ─► routing.detect_source ─► PARSER path (aspm)   ─┐
 | `main.py` | Module entry (`python -m src.main`). The primary entry point is `main.py` at the repo root (`python3 main.py`). |
 | `__init__.py` | Package markers (required for imports). |
 
-## Where the key decisions live (from CAPSTONE_PLAN)
+## Part 2 — `rag/`
+
+Full table with the scope and the design choices: **`rag/README.md`**. In short: `ingest.py` (sources → clean chunks + manifest),
+`chunk.py` (structure-aware chunker), `embed.py` (local ONNX embeddings, query cache in `data/rag/embeddings_cache.json`), `index.py`
+(Qdrant index), `retrieve.py` (hybrid: dense vectors + BM25 fused with RRF, `doc_type` filter), `answer.py` (cited answer, context budget, "I don't know"),
+`ask.py` (CLI), `eval_retrieval.py`, `check_ingest.py`. Generated data goes to `data/rag/` (`chunks.jsonl` is gitignored: run
+`python3 main.py --ingest`).
+
+## Part 3 — `agent/` and `mcp_server/`
+
+| File | Responsibility |
+|---|---|
+| `agent/loop.py` | The loop: model → tool calls → results → model … → answer. Never raises for model/tool problems; returns a JSON-serialisable trace with exactly one stop reason. |
+| `agent/runtime.py` | Assembles one `Session` (caller team, tools, prompt versions, guard, memory) and `Session.ask()`. Holds the default prompt versions (system v3, tools v5). |
+| `agent/executor.py` | **The one place a tool call is executed**: argument validation, precheck, guard, timeout, retry for retry-safe tools, result validation and size cap. |
+| `agent/guard.py` | The side-effect guard, in code, between the model and the tool. With no confirmation channel (the API) a side effect comes back as `needs_confirmation`. |
+| `agent/tools.py` | The tools: `search_corpus`, `list_findings`, `get_finding`, `find_by_cve`, `create_ticket_draft`, `remember`; each with Pydantic args/results. |
+| `agent/limits.py`, `agent/config.py` | Stop rules (steps, tool calls, tokens, dollars, seconds, repeats) and their env-configurable values. |
+| `agent/llm.py` | `ChatModel`: multi-turn chat with tool calling over the OpenAI-compatible endpoint (Gemini, Ollama); token and cost accounting. |
+| `agent/faults.py` | Deterministic failure injection (`FAULTS=search_corpus:timeout,...`) at the executor choke-point. |
+| `agent/memory.py`, `agent/context.py` | Long-term memory (facts and style rules per user, 30-day expiry) and the short-term history budget. |
+| `agent/critic.py`, `agent/citations.py` | The citation check on the final answer before the user sees it. |
+| `agent/registry.py` | Loads the versioned prompt files and turns tool descriptors into API tool specs (`prompts/agent/`). |
+| `agent/tickets.py` | Simulated ticket drafts, the agent's one side effect (idempotency key, outbox folder). |
+| `agent/corpus_agent.py` | The SYNTHETIC trap documents (injection, two policy versions) indexed for the agent only. |
+| `agent/mcp_client.py`, `agent/cli.py` | The host-side MCP client; the command line (`python3 main.py --agent "..."`, `--chat`). |
+| `mcp_server/store.py` | Read-only, team-scoped store over `results/corpus/*.json` (79 findings). Access policy lives here. |
+| `mcp_server/models.py`, `mcp_server/findings_server.py` | Tool argument/result models; the MCP server (stdio) over the store. |
+
+## Part 4 — `service/`
+
+| File | Responsibility |
+|---|---|
+| `app.py` | `create_app()`: lifespan (async model client, Redis, store, retriever, memory), `/health`, `/ask`, `/ask/stream` (SSE), `/jobs`, `/jobs/{id}`. Test seams: `redis_factory`, `model_client`, `retriever`, `memory`. |
+| `settings.py`, `deps.py` | Env → `Settings` and the API-key table (`key:team:user`); FastAPI dependencies (`get_principal` → 401, `get_model`). Identity comes from the key, never from the body. |
+| `schemas.py` | Request/response models (`AskRequest` with `extra=forbid`, `AskResponse` with `stages_ms`, `pii_masked`, `guard_flags`). |
+| `runner.py` | Runs one request through the unchanged agent in a worker thread; the API tool set (no `remember`); the locked shared retriever; wraps tools with SSE events and the untrusted-document screen. |
+| `models.py` | The async OpenAI-compatible client, the offline fake client, and the thread **bridge** (sync loop ↔ async client on the event loop). |
+| `cache.py` | The Redis answer cache: complete key, TTL, `cacheable()` decides what may be stored. |
+| `ratelimit.py` | Per-key request rate limit and daily token budget (atomic, `429` + `Retry-After`). |
+| `jobs.py` | Background jobs in Redis (`202` + job id, status scoped to the key, restart marking). |
+| `screen.py`, `pii.py`, `injection.py` | The input screen (Step 3): mask PII once at the gateway, block injection in the question, mark untrusted text in tool results; the log-masking record factory; in-process guard counters. |
+
+**Order of checks for `/ask`, `/ask/stream`, `/jobs`:** key (401) → body (422) → rate limit (429) → daily budget (429) → input screen
+(PII masked; an attack is answered with `stop=blocked_input`, no model call) → cache → agent (tool results scanned and marked) → tokens
+added to the budget → a clean answer is cached. Redis down → 503. Details and the reasons: the docstring of `app.py`, `REPORT_PART4.md`.
+
+## Where the key decisions live
 
 - **D1 routing** → `routing.py` + `parsers/`
 - **D2 scoring** → `evaluate.py`
 - **D3 injection defense** → the data-boundary in `prompts/extract_v*.md` (tested by golden entry 10)
 - **D4 normalization** → `normalize.py` (enums are code-assigned, model only extracts `*_raw`)
 - **D5 granularity / D6 team inference** → encoded in the prompts and in `parsers/aspm_parser.py`
+- **Side effects** → `agent/guard.py` (code, not prompt); over the API there is no confirmation channel (`service/runner.py`)
+- **Identity / access scope** → the API key table (`service/settings.py`) and `mcp_server/store.py`; never a tool argument or text
+- **Limits** → `agent/limits.py` + `agent/config.py`, passed to every request by `service/app.py`
+- **PII and injection (Step 3)** → `service/pii.py`, `service/injection.py`, `service/screen.py`
+- **Cache rules** → `service/cache.py` (key parts and `cacheable()`)
+- **Prompts and tool descriptors** → `prompts/` (versioned, see `prompts/README.md`), not Python
 
 ## Extending
 
-- **New structured source** (e.g. Trivy): add a parser under `parsers/`, teach
-  `routing.detect_source` to recognize it, and route it to the parser.
-- **New finding category / enum value**: add to `schema/finding.py` and the
-  alias map in `normalize.py`.
-- **New prompt version**: add `prompts/extract_v3.md`, log it in
-  `prompts/CHANGELOG.md`, add `"v3"` to `RunConfig.prompt_versions`.
+- **New structured source** (e.g. Trivy): add a parser under `parsers/`, teach `routing.detect_source` to recognize it, and route it to the parser.
+- **New finding category / enum value**: add to `schema/finding.py` and the alias map in `normalize.py`.
+- **New extraction prompt version**: add `prompts/extract_v4.md`, log it in `prompts/CHANGELOG.md`, add `"v4"` to `RunConfig.prompt_versions`.
+- **New agent tool**: a function + Pydantic args/result in `agent/tools.py`, a descriptor in a NEW `prompts/agent/tools-vN.json`, a changelog entry;
+  every call already goes through `executor.py`. To offer it over the API add it to `service/runner.API_TOOLS` (and think about the cache and the guard).
+- **New API endpoint or check**: `service/app.py`, with the check order above kept; a test in `tests/test_service_*.py` (see `tests/README.md`).
+- **New injection or PII rule**: `service/injection.py` / `service/pii.py` with a positive case, a look-alike that must not match, and the corpus scan
+  (`python3 -m evals.api.scan_corpus`).
