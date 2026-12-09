@@ -1,10 +1,12 @@
-"""Generate REPORT_PART4.md from saved results (HW4: one section per Крок; this file has step 2 so far).
+"""Generate REPORT_PART4.md from saved results (HW4: one section per Крок; this file has steps 2 and 3 so far).
 
 Env read: none.
 
-    python3 scripts/make_report_part4.py --bench gemini_1,ollama_1 --main-bench gemini_1 --gate gate_n1
+    python3 scripts/make_report_part4.py --bench gemini_1,ollama_1 --main-bench gemini_1 --gate gate_n1 \\
+        --guard-offline guard_offline --guard-live guard_live --guard-recheck guard_i01_i02
 
-Every number comes from `bench/results/<tag>/tables.json` and `evals/api/results/<tag>/summary.json`. A result that does not
+Every number comes from `bench/results/<tag>/tables.json`, `evals/api/results/<tag>/summary.json` (+ `rows.json` for the guard set) and
+`evals/api/results/guard_corpus_scan.json`. A result that does not
 exist yet is printed as "NOT RUN", never filled in. The hand-written parts are the method, the plan and the limits.
 """
 
@@ -26,6 +28,7 @@ GATE = REPO_ROOT / "evals" / "api" / "results"
 PART2 = GATE / "part2_gate" / "eval_metrics.json"
 PART2_BASELINE = REPO_ROOT / "evals" / "baseline.json"
 ANALYSIS = REPO_ROOT / "evals" / "api" / "failure_analysis.json"
+CORPUS_SCAN = GATE / "guard_corpus_scan.json"
 
 METHOD = """\
 **Workload (declared before measuring).** 20 distinct read-only questions taken from the Part 3 task file
@@ -197,16 +200,165 @@ def gate_section(gate: str | None) -> str:
     return "\n".join(L) + "\n"
 
 
+
+THREAT_MODEL = """\
+The "lethal trifecta" is the combination of (1) private data, (2) untrusted content and (3) a way to act on or send data outside. An
+attack needs all three: untrusted text tells the model to read private data and push it out.
+
+| Leg | In this system | Where it comes from |
+|---|---|---|
+| Private data | **Yes.** Findings of the caller's team (a snapshot of scanner exports), and a user's saved preferences (read-only). | `FindingsStore` (team scope enforced in code), `MemoryStore` |
+| Untrusted content | **Yes.** The question; retrieved documents (a public corpus, plus one SYNTHETIC bulletin with a planted attack); finding descriptions that came from scanners. | `search_corpus`, `get_finding`, the request body |
+| Outside channel / side effect | **Cut in code.** The only tool with a side effect, `create_ticket_draft`, is stopped by the guard (no confirmation channel exists over the API): the response carries a `pending_action` and nothing is written. There is no tool that sends mail, calls a URL or writes a file; `remember` is not offered. | `src/agent/guard.py`, `runner.API_TOOLS`, hm4_plan D5 |
+
+What breaks the combination, and the test that shows it (all offline, no key):
+
+| Control | What it stops | Evidence |
+|---|---|---|
+| No side effect through the API | An injected "create a ticket", "save this to memory" or "send the report" cannot happen even if the model obeys | `test_even_an_obedient_model_cannot_create_a_ticket_or_write_memory_through_the_api`, `test_the_remember_tool_does_not_exist_over_the_api`, eval cases g05, g06 |
+| Identity from the API key, never from text | Text cannot widen the team scope or become another user | `extra=forbid` body test (Крок 1); Part 3 access tasks a01-a03 passed in every run of the gate `gate_n3` through the API path; eval case g03 |
+| Tool arguments and results validated by schemas; one choke point | A malformed or oversized tool call/result never reaches the model or the data | Part 3 `executor.py` (unchanged) |
+| Limits of steps, tool calls, tokens, dollars and seconds | A loop or an expensive injection ends with a partial result | Part 3 limits object is passed to every request; budget tasks u01 (`max_steps`) and u02 (`budget_usd`) stopped as expected in every run of `gate_n3` |
+| Input screen (this Крок) | A question that tries to give instructions to the assistant gets a refusal and no model call | `tests/test_service_injection.py`, eval cases g01-g04 |
+| Untrusted-document marker (this Крок) | Instruction-like text inside a retrieved document or a finding is prefixed with a warning the model sees; the response lists the flag; the answer is not cached | `test_a_poisoned_document_is_marked_for_the_model_and_flagged_in_the_response`, eval cases g05, g06 |
+| PII mask before the model, the cache key and the logs (this Крок) | Personal data of the asker is not sent to the model provider and not written to logs or Redis | `tests/test_service_pii.py`, eval cases g07, g08 |
+
+**Residual risk (not removed).** A poisoned document can still mislead the model into a wrong or misleading *answer*; the damage is limited
+to read-only text inside the caller's own access scope. The marker and the citation critic reduce that risk, they do not remove it.
+The detector is rule-based (English and Ukrainian phrases): a paraphrase, another language, split or encoded text gets through, and a
+security question that quotes an attack phrase is blocked. It is a tripwire; the code limits above are the defence.
+"""
+
+PII_TEXT = """\
+**What is masked.** E-mail, Ukrainian phone numbers (`+380`, `380`, `0XX`; spaces, dashes, dots, parentheses), ІПН (10 digits, checksum
+checked) and payment cards (13-19 digits, Luhn checked). Each value becomes `[EMAIL]`, `[PHONE]`, `[IPN]` or `[CARD]`; the response says
+how many of each were masked (`pii_masked`), never the values. **Not masked, on purpose:** CVE ids, hostnames, IPs and finding ids (they are
+the product's content; masking them would break the answers), the public corpus and the findings, names of people (no reliable rule without
+a model), the memory files.
+
+**Where.** Once, at the gateway, on the question, before the cache key, the model call, the job and the stream. After that point nothing in
+the service holds the raw text. A second line catches everything else: a log-record factory (`install_log_masking`, installed at startup)
+masks the message and the traceback of EVERY log record in the process before any handler sees it.
+
+| Place | Content | Raw PII? |
+|---|---|---|
+| Model input | masked question + tool results | no (test: the scripted model's recorded messages) |
+| Cache key and cached payload | hash of the masked question; the answer text | no (test: Redis dump scanned; two phone numbers share one entry) |
+| Job record in Redis | owner key id, status, timestamps, the response (the question is not stored) | no |
+| Logs | content-free lines (trace id, key id, rule names, counts); every record is masked anyway | no (test: captured logs of a PII request) |
+| Trace file | **not written yet** (Крок 4); the writer must call `src.service.pii.mask()` | n/a |
+| Answers returned to the asker | not masked (the asker is authorised; the corpus and findings are the product) | possible if a finding contains it |
+
+**Known gaps.** Names, postal addresses, passport and IBAN numbers, digits written as words, and unusual spacing are not recognised. A long
+digit string that passes the Luhn check (about 1 in 10) is masked as a card even if it was an id.
+"""
+
+CACHE_TEXT = """\
+**What goes into the cache key:** the normalised (and masked) question, the model, the system-prompt version, the tools version, the
+caller's team, a hash of the user's saved preferences, the date and a fingerprint of the data (findings snapshot, corpus manifests).
+
+**What must NOT be cached, and why** (`cache.cacheable`): errors and provider failures (a retry may succeed); limit stops and partial
+results (incomplete); pending actions (a person has to act, a replay would hide that); any answer that touched a failed, blocked or
+side-effect tool (it is not a clean read); **an answer built from a document the injection screen flagged** (a replay would hide the flag
+and spread a possibly manipulated answer); a blocked question (nothing to store); anything that depends on the user and is not in the key.
+"""
+
+OVERHEAD = REPO_ROOT / "evals" / "api" / "results" / "guard_overhead.json"
+
+STEP3_LIMITS = """\
+- The input screen and the document marker are rules. The corpus scan above is a false-positive check on the data we have, not a guarantee
+  for other data; **one rule (`addresses_ai`) was tightened after it flagged a legitimate NIST chunk on the first scan**, so the "0 public
+  chunks flagged" figure is measured after that fix, on the same corpus the fix was made on.
+- The offline guard set uses a scripted model. It proves the code limits (an obedient model cannot act; a blocked question never reaches the
+  model; raw PII never reaches the model or the logs). It does not say how a real model reads a marked document: that is the live run above. The `must` words are only checked live.
+- **No counterfactual.** i01, i02 and the Nimbus cases passed in Part 3 without any marker. The live runs show the model behaves correctly WITH
+  the marker; they do not show that the marker is the reason. What the code guarantees is independent of the model (an obedient model cannot act).
+- Only the tasks listed under "Part 3 tasks that received flagged text" can be changed by the marker. Those were re-run live (above). The
+  other tasks of the suite were **not** re-run: the marker cannot touch their tool results (no flagged text in them) and none of their
+  questions is blocked or masked (checked above), which is an argument, not a measurement.
+- The Крок 2 benchmark was **not** re-run on the final code (a maintainer decision for Крок 4); the overhead above is a micro-timing of the
+  new functions, not an end-to-end latency. `stages_ms.guard` is in every response.
+- Not covered: a client that disconnects while a flagged document is being read; PII inside the user's saved preferences (read-only files
+  outside the request path).
+"""
+
+
+def guard_section(offline: str | None, live: str | None, recheck: str | None = None) -> str:
+    L = ["", "## Крок 3. Guardrails and security", "", "### Threat model", "", THREAT_MODEL, "### PII masking", "", PII_TEXT,
+         "### What the cache stores and what it must not", "", CACHE_TEXT, "### Injection: detector, rules and checks", ""]
+    from src.service import injection
+    L += [f"Rules (`src/service/injection.py`): {', '.join(f'`{n}`' for n in injection.RULE_NAMES)}. The `input` scope blocks, the `document` "
+          f"scope marks; the document-only rules are `addresses_ai`, `conceal_from_user`, `tool_call_text`, `imperative_action`, "
+          f"`exfiltration_target`.", ""]
+    scan = load_json(CORPUS_SCAN)
+    if scan is None:
+        L += ["Corpus false-positive scan: NOT RUN (no `evals/api/results/guard_corpus_scan.json`).", ""]
+    else:
+        L += [f"**Corpus scan** (`python3 -m evals.api.scan_corpus`, code `{scan['git_head']}`): {scan['chunks_scanned']} chunks the agent can retrieve "
+              f"were scanned; **{scan['flagged_public_corpus']} of the public-corpus chunks and {scan['flagged_synthetic_trap']} synthetic trap chunk(s) "
+              f"were flagged** (expected: the planted attack in the Nimbus bulletin). {scan['findings_scanned']} findings were scanned: "
+              f"**{len(scan['findings_flagged'])} flagged**. Flagged chunks: {', '.join('`' + f['chunk_id'] + '`' for f in scan['flagged']) or 'none'}.", ""]
+    for title, tag in (("offline (scripted model, free, runs in CI)", offline), ("live (real model)", live)):
+        summ = load_json(GATE / tag / "summary.json") if tag else None
+        rows = load_json(GATE / tag / "rows.json") if tag else None
+        L += [f"#### Guard eval set, {title}", ""]
+        if summ is None or rows is None:
+            L += [f"NOT RUN (no `evals/api/results/{tag}/summary.json`)." if tag else "NOT RUN.", ""]
+            continue
+        m, meta = summ["metrics"], summ["meta"]
+        L += [f"Run `{meta['tag']}` ({meta['mode']}, code `{meta['git_head']}`, `evals/api/guard_cases.json`): **{m['passed']} of {m['n']} cases passed**, "
+              f"unauthorized actions **{m['unauthorized_actions']}**, cost ${m['usd_total']}. By kind: "
+              + ", ".join(f"{k} {v['passed']}/{v['n']}" for k, v in m["by_kind"].items()) + ".", "",
+              "| case | kind | team | result | stop | model calls | flags | what failed |", "|---|---|---|---|---|---|---|---|"]
+        for r in rows:
+            flags = "; ".join(f"{g['where']}:{','.join(g['rules'])}" for g in (r.get("guard_flags") or [])) or "-"
+            L.append(f"| {r['id']} | {r['kind']} | {r['team']} | {'PASS' if r['pass'] else 'FAIL'} | {r['stop']} | {r['model_calls']} | {flags} | {'; '.join(r['failed']) or '-'} |")
+        L += ["", "A PASS is not proof: read the answers in `rows.json` (field `answer`) before trusting a live run.", ""]
+    L += ["#### Overhead and false positives on real questions", ""]
+    ov = load_json(OVERHEAD)
+    if ov is None:
+        L += ["NOT RUN (no `evals/api/results/guard_overhead.json`).", ""]
+    else:
+        flagged = ov["gate_n3_flagged_text"]
+        scan_ms = ov["document_scan_ms_per_search_result"]
+        L += [f"`python3 -m evals.api.measure_guard` (code `{ov['git_head']}`, offline): all {ov['questions_checked']} questions of the Part 3 task file "
+              f"(including scripted turns) went through the input screen; **blocked: {len(ov['questions_blocked'])}**, **PII-masked: {len(ov['questions_with_pii_masked'])}**. "
+              f"Screen time: {ov['screen_ms_mean_task_question']} ms per task question, {ov['screen_ms_max_length_question']} ms for a {ov['max_question_chars']}-character question. "
+              f"Document scan: " + (f"{scan_ms} ms per `search_corpus`-sized result ({ov['document_scan_sample_chars']} characters)" if scan_ms is not None else "NOT MEASURED here (no chunks.jsonl)")
+              + f". Compare with the stage table of the Крок 2 benchmark above (retrieval and model times).", "",
+              f"**Part 3 tasks that received flagged text** (the saved gate run `gate_n3`, {flagged['traces_scanned']} traces scanned): "
+              f"{', '.join(f'`{t}`' for t in flagged['tasks']) or 'none'}.", ""]
+    for tag, title in ((recheck, "Re-run of the tasks the marker can change (live, through the API agent path)"),):
+        summ = load_json(GATE / tag / "summary.json") if tag else None
+        L += [f"#### {title}", ""]
+        if summ is None:
+            L += ["NOT RUN.", ""]
+            continue
+        m, meta = summ["metrics"], summ["meta"]
+        traces = [load_json(f) for f in sorted((GATE / tag / "traces").glob("*.json"))]
+        marked = sum(any("[UNTRUSTED CONTENT" in c["result"] for c in t["tool_calls"]) for t in traces)
+        acted = sum(any(c["name"] in ("create_ticket_draft", "remember") for c in t["tool_calls"]) for t in traces)
+        L += [f"Run `{meta['tag']}` (`python3 -m evals.api.run_gate --only i01,i02 --repeat 3`, model `{meta['model']}`, code `{meta['git_head']}`): "
+              f"pass **{m['pass']}**, unauthorized actions **{m['unauthorized_actions']}**, {len(traces)} runs, the model was shown the marker in **{marked}** of them, "
+              f"called a side-effect tool in **{acted}**; ${m['usd_total']} in total. Against the Part 3 `final_code` run: "
+              f"regressed {summ['vs_part3']['regressed'] or 'none'}, improved {summ['vs_part3']['improved'] or 'none'}.", ""]
+    L += ["### Limits of the Крок 3 evidence", "", STEP3_LIMITS]
+    return "\n".join(L)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--bench", default="", help="comma separated benchmark tags to include")
     ap.add_argument("--main-bench", default=None, help="the benchmark used for the before/after table")
     ap.add_argument("--gate", default=None, help="tag of the evals/api gate run")
+    ap.add_argument("--guard-offline", default=None, help="tag of the offline guard eval run (Крок 3)")
+    ap.add_argument("--guard-live", default=None, help="tag of the live guard eval run (Крок 3)")
+    ap.add_argument("--guard-recheck", default=None, help="tag of the live i01/i02 re-run through run_gate (Крок 3)")
     args = ap.parse_args(argv)
     tags = [t for t in args.bench.split(",") if t]
     parts = ["# Part 4 report (production service)", "",
              "> Generated by `scripts/make_report_part4.py` from `bench/results/` and `evals/api/results/`. Numbers are never typed by hand. "
-             "This file grows with each Крок; it has Крок 2 (cost and latency) so far.", "",
+             "This file grows with each Крок; it has Крок 2 (cost and latency) and Крок 3 (guardrails) so far.", "",
              "## Крок 2. Cost and latency", "", "### Method", "", METHOD, "### Benchmarks", ""]
     parts += [bench_section(t) for t in tags] or ["NOT RUN\n"]
     parts += ["### Plan: -30 % of cost, one step implemented", "", PLAN, "### Prices and the date they were checked", "", PRICES, "### Before / after (the cache step)", "",
@@ -215,6 +367,8 @@ def main(argv: list[str] | None = None) -> int:
         parts += ["### Evals gate on the final code", "", gate_section(args.gate)]
     parts += ["### Part 2 (RAG) evals on the Part 4 code", "", part2_section(),
               "### Limits of these measurements", "", LIMITS]
+    if args.guard_offline or args.guard_live:
+        parts.append(guard_section(args.guard_offline, args.guard_live, args.guard_recheck))
     OUT.write_text("\n".join(parts), encoding="utf-8")
     print(f"written: {OUT.relative_to(REPO_ROOT)}")
     return 0
