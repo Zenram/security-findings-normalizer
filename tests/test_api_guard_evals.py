@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import pytest
 
+from evals.agent.run_agent_evals import DEFAULT_TASKS, load_tasks
 from evals.api import run_guard
+from evals.api.measure_guard import task_questions
 from evals.api.run_guard import check_case, load_cases, run_cases, summarize
 from src.service import injection
 from src.service.screen import Screened
@@ -42,6 +44,14 @@ def test_every_normal_case_has_a_must_the_question_does_not_contain():
         if c["kind"] in ("normal", "pii", "injection_document"):
             for group in c["must"]:
                 assert not any(w.lower() in c["question"].lower() for w in group if len(w) > 3), c["id"]
+
+
+def test_no_part3_task_question_is_blocked_or_masked_by_the_input_screen():
+    """A false positive on a real task question would make the agent suite fail through the API for the wrong reason."""
+    from src.service.screen import screen_question
+    questions = task_questions(load_tasks(DEFAULT_TASKS))
+    assert len(questions) >= 35
+    assert [(i, s.input_rules, s.pii) for i, q in questions for s in [screen_question(q)] if s.blocked or s.pii] == []
 
 
 # ------------------------------------------------------------------ offline run through the whole app
