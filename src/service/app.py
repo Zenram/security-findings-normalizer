@@ -37,6 +37,7 @@ from src.mcp_server.store import FindingsStore
 from src.service import cache as answer_cache
 from src.service import injection, jobs, logsetup, ratelimit
 from src.service.deps import get_model, get_principal
+from src.service.metrics import AlertConfig, Metrics, MetricsMiddleware
 from src.service.models import BridgeChatModel, build_client
 from src.service.pii import install_log_masking
 from src.service.ratelimit import StoreUnavailable
@@ -83,6 +84,8 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
         install_log_masking()                                        # every log record of the process is masked
         st = app.state
         st.guard_stats = GuardStats()
+        st.metrics = Metrics(AlertConfig(cfg.alert_error_rate, cfg.alert_window_seconds, cfg.alert_min_requests,
+                                         cfg.alert_budget_fraction))
         st.traces = TraceWriter(cfg.log_dir)
         error_log = logsetup.install_error_log(cfg.log_dir) if cfg.log_dir else None   # WARNING+ of the process -> errors.log
         st.settings, st.limits = cfg, cfg.agent_limits()
@@ -112,6 +115,7 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
             logsetup.remove_error_log(error_log)
 
     app = FastAPI(title="Security findings agent", version="0.1.0", lifespan=lifespan)
+    app.add_middleware(MetricsMiddleware)
 
     # ------------------------------------------------------------------ health
 
@@ -130,6 +134,7 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
 
     async def refuse(state, principal: Principal, endpoint: str, status: int, reason: str) -> None:
         """A request the gateway turned away: count it, log it (errors.log) and leave a trace line."""
+        state.metrics.record_refusal(reason)
         trace_id = uuid.uuid4().hex
         log.warning("request refused: trace=%s key=%s endpoint=%s status=%d reason=%s", trace_id, principal.key_id,
                     endpoint, status, reason)
@@ -179,6 +184,7 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
     async def observe(state, principal: Principal, endpoint: str, resp: AskResponse, scr: Screened,
                       agent_trace: dict | None = None, http_status: int = 200) -> None:
         """Metrics, error-log lines and one trace line for a finished request (the question in it is the masked one)."""
+        state.metrics.record_answer(resp)
         if resp.stop == "model_error":
             log.error("model provider failed: trace=%s key=%s endpoint=%s detail=%s", resp.trace_id, principal.key_id,
                       endpoint, resp.stop_detail)
@@ -237,7 +243,8 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
 
     async def _charge(state, principal: Principal, resp: AskResponse) -> None:
         try:
-            await ratelimit.add_usage(state.redis, principal.key_id, resp.tokens_in + resp.tokens_out)
+            total = await ratelimit.add_usage(state.redis, principal.key_id, resp.tokens_in + resp.tokens_out)
+            state.metrics.note_budget(principal.key_id, total, state.settings.daily_token_budget)
         except StoreUnavailable:
             log.error("could not record token usage for key %s", principal.key_id)   # the answer is already paid for
 
@@ -319,6 +326,7 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
         return JobCreated(job_id=job_id, status=jobs.QUEUED, status_url=f"/jobs/{job_id}")
 
     async def _run_job(state, job_id: str, principal: Principal, model: ChatModel, scr: Screened) -> None:
+        state.metrics.job_started()
         try:
             await jobs.update(state.redis, job_id, status=jobs.RUNNING)
             resp = await answer(state, principal, model, scr, job_id, use_cache=False, endpoint="/jobs")
@@ -329,6 +337,8 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
         except Exception as e:                                        # never leak internals into the job record
             log.exception("job %s crashed", job_id)
             await _fail_job(state, job_id, "internal error")
+        finally:
+            state.metrics.job_finished()
 
     async def _fail_job(state, job_id: str, message: str) -> None:
         try:
@@ -349,6 +359,20 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
         return JobStatus(job_id=job_id, status=data["status"], created_at=float(data["created_at"]),
                          finished_at=float(data["finished_at"]) if data.get("finished_at") else None,
                          result=result, error=data.get("error"))
+
+    # ------------------------------------------------------------------ metrics
+
+    @app.get("/metrics")
+    async def metrics(request: Request, principal: Principal = Depends(get_principal)):
+        """Four signals as JSON. Process-wide counters (no question or answer text); `budget` is the caller's own key."""
+        state = request.app.state
+        limit = state.settings.daily_token_budget
+        try:
+            used = await ratelimit.used_today(state.redis, principal.key_id)
+            budget = {"used_tokens": used, "limit_tokens": limit, "used_share": round(used / limit, 4)}
+        except StoreUnavailable:
+            budget = None                                              # Redis is down: say so instead of guessing
+        return state.metrics.snapshot(guard=state.guard_stats.snapshot(), budget=budget)
 
     return app
 

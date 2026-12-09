@@ -1,7 +1,8 @@
 """Service configuration, read once from the environment (and `.env`, via `src.config`).
 
 Env read here: SERVICE_API_KEYS, MODEL_PROFILE, REDIS_URL, RATE_LIMIT_REQUESTS, RATE_LIMIT_WINDOW_SECONDS,
-DAILY_TOKEN_BUDGET, CACHE_TTL_SECONDS, RETRIEVER, AGENT_MAX_SECONDS, LOG_DIR, FAULTS (tool faults, tests and demos only), FAKE_MODEL_FAILURE (fake profile only)
+DAILY_TOKEN_BUDGET, CACHE_TTL_SECONDS, RETRIEVER, AGENT_MAX_SECONDS, LOG_DIR, ALERT_ERROR_RATE, ALERT_WINDOW_SECONDS,
+ALERT_MIN_REQUESTS, ALERT_BUDGET_FRACTION, FAULTS (tool faults, tests and demos only), FAKE_MODEL_FAILURE (fake profile only)
 (all optional except SERVICE_API_KEYS).
 
 Keys live in the environment only. `SERVICE_API_KEYS` is a comma separated list of `key:team:user`:
@@ -98,6 +99,10 @@ class Settings:
     cache_ttl_seconds: int = 3600
     retriever: bool | None = None           # None = on for real profiles, off for `fake`
     log_dir: str | None = None              # error log + trace file go here; None = no files (tests); from_env: <repo>/logs
+    alert_error_rate: float = 0.2           # provider_errors_high: share of model requests that failed ...
+    alert_window_seconds: int = 300         # ... in the last N seconds ...
+    alert_min_requests: int = 10            # ... with at least this many model requests
+    alert_budget_fraction: float = 0.8      # budget_near_limit: share of one key's daily token budget
     faults: str = ""                        # Part 3 tool faults for EVERY request (tests and demos only)
     fake_model_failure: str = ""            # fake profile only: every model call fails with this kind (timeout|rate_limit|unavailable)
 
@@ -116,6 +121,10 @@ class Settings:
             cache_ttl_seconds=_num("CACHE_TTL_SECONDS", 3600, int),
             retriever=None if flag == "" else flag == "on",
             log_dir=os.environ.get("LOG_DIR") or str(REPO_ROOT / "logs"),
+            alert_error_rate=_num("ALERT_ERROR_RATE", 0.2, float),
+            alert_window_seconds=_num("ALERT_WINDOW_SECONDS", 300, int),
+            alert_min_requests=_num("ALERT_MIN_REQUESTS", 10, int),
+            alert_budget_fraction=_num("ALERT_BUDGET_FRACTION", 0.8, float),
             faults=(os.environ.get("FAULTS") or "").strip(),
             fake_model_failure=(os.environ.get("FAKE_MODEL_FAILURE") or "").strip().lower(),
         )
@@ -126,6 +135,10 @@ class Settings:
         for name in ("rate_limit_requests", "rate_limit_window_seconds", "daily_token_budget", "cache_ttl_seconds"):
             if getattr(self, name) < 1:
                 raise SettingsError(f"{name} must be >= 1")
+        if not 0 < self.alert_error_rate <= 1 or not 0 < self.alert_budget_fraction <= 1:
+            raise SettingsError("ALERT_ERROR_RATE and ALERT_BUDGET_FRACTION must be in (0, 1]")
+        if self.alert_window_seconds < 1 or self.alert_min_requests < 1:
+            raise SettingsError("ALERT_WINDOW_SECONDS and ALERT_MIN_REQUESTS must be >= 1")
         try:
             parse_spec(self.faults)
         except FaultSpecError as e:
