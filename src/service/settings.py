@@ -1,7 +1,8 @@
 """Service configuration, read once from the environment (and `.env`, via `src.config`).
 
 Env read here: SERVICE_API_KEYS, MODEL_PROFILE, REDIS_URL, RATE_LIMIT_REQUESTS, RATE_LIMIT_WINDOW_SECONDS,
-DAILY_TOKEN_BUDGET, CACHE_TTL_SECONDS, RETRIEVER, AGENT_MAX_SECONDS (all optional except SERVICE_API_KEYS).
+DAILY_TOKEN_BUDGET, CACHE_TTL_SECONDS, RETRIEVER, AGENT_MAX_SECONDS, LOG_DIR, FAULTS (tool faults, tests and demos only), FAKE_MODEL_FAILURE (fake profile only)
+(all optional except SERVICE_API_KEYS).
 
 Keys live in the environment only. `SERVICE_API_KEYS` is a comma separated list of `key:team:user`:
 
@@ -21,12 +22,15 @@ from dataclasses import dataclass, field, replace
 
 import src.config  # noqa: F401  (side effect: loads .env)
 from src.agent.config import Limits
+from src.agent.faults import FaultSpecError, parse_spec
+from src.config import REPO_ROOT
 from src.mcp_server.models import CALLERS
 
 MIN_KEY_CHARS = 16                          # a short key is guessable; refuse it at startup
 USER_RE = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")   # the user id later names a memory file: no path characters
 PROFILE_GEMINI, PROFILE_OLLAMA, PROFILE_FAKE = "gemini", "ollama", "fake"
 PROFILES = (PROFILE_GEMINI, PROFILE_OLLAMA, PROFILE_FAKE)
+FAKE_FAILURES = ("timeout", "rate_limit", "unavailable")      # the ModelCallError kinds the fake model can raise
 
 
 class SettingsError(ValueError):
@@ -93,6 +97,9 @@ class Settings:
     daily_token_budget: int = 2_000_000     # per API key per UTC day; ~170 requests at Part 3's 11.5k tokens each
     cache_ttl_seconds: int = 3600
     retriever: bool | None = None           # None = on for real profiles, off for `fake`
+    log_dir: str | None = None              # error log + trace file go here; None = no files (tests); from_env: <repo>/logs
+    faults: str = ""                        # Part 3 tool faults for EVERY request (tests and demos only)
+    fake_model_failure: str = ""            # fake profile only: every model call fails with this kind (timeout|rate_limit|unavailable)
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -108,6 +115,9 @@ class Settings:
             daily_token_budget=_num("DAILY_TOKEN_BUDGET", 2_000_000, int),
             cache_ttl_seconds=_num("CACHE_TTL_SECONDS", 3600, int),
             retriever=None if flag == "" else flag == "on",
+            log_dir=os.environ.get("LOG_DIR") or str(REPO_ROOT / "logs"),
+            faults=(os.environ.get("FAULTS") or "").strip(),
+            fake_model_failure=(os.environ.get("FAKE_MODEL_FAILURE") or "").strip().lower(),
         )
 
     def __post_init__(self) -> None:
@@ -116,6 +126,14 @@ class Settings:
         for name in ("rate_limit_requests", "rate_limit_window_seconds", "daily_token_budget", "cache_ttl_seconds"):
             if getattr(self, name) < 1:
                 raise SettingsError(f"{name} must be >= 1")
+        try:
+            parse_spec(self.faults)
+        except FaultSpecError as e:
+            raise SettingsError(f"FAULTS: {e}") from e
+        if self.fake_model_failure and self.fake_model_failure not in FAKE_FAILURES:
+            raise SettingsError(f"FAKE_MODEL_FAILURE={self.fake_model_failure!r}; expected one of {FAKE_FAILURES}")
+        if self.fake_model_failure and self.model_profile != PROFILE_FAKE:
+            raise SettingsError("FAKE_MODEL_FAILURE only works with MODEL_PROFILE=fake")
 
     @property
     def use_retriever(self) -> bool:

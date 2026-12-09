@@ -1,6 +1,6 @@
 """Model clients for the service (hm4_plan D2).
 
-Env used here: GEMINI_API_KEY, GEMINI_MODEL, GEMINI_INPUT_PRICE_PER_1K, GEMINI_OUTPUT_PRICE_PER_1K, OLLAMA_HOST, OLLAMA_MODEL.
+Env used here: FAKE_MODEL_FAILURE (via settings), GEMINI_API_KEY, GEMINI_MODEL, GEMINI_INPUT_PRICE_PER_1K, GEMINI_OUTPUT_PRICE_PER_1K, OLLAMA_HOST, OLLAMA_MODEL.
 
 The Part 3 agent loop is synchronous and stays unchanged (it produced the Part 3 numbers). Its model call goes
 through `BridgeChatModel`, a plain sync `ChatModel` that hands each call to an ASYNC client living on the main
@@ -90,8 +90,9 @@ class FakeAsyncClient:
     price_out_per_1k = 0.0
     default_timeout = 60.0
 
-    def __init__(self, delay: float = 0.0):
+    def __init__(self, delay: float = 0.0, fail: str = ""):
         self.delay = delay
+        self.fail = fail                            # a ModelCallError kind: every call fails like a provider outage
         self.calls = 0
         self.threads: set[str] = set()
 
@@ -100,6 +101,8 @@ class FakeAsyncClient:
         self.threads.add(threading.current_thread().name)
         if self.delay:
             await asyncio.sleep(self.delay)
+        if self.fail:
+            raise ModelCallError(self.fail, "injected failure (FAKE_MODEL_FAILURE)")
         return Reply(content="[fake model] The service is wired correctly; this is not a real answer.",
                      tokens_in=10, tokens_out=10, latency=self.delay, finish_reason="stop")
 
@@ -147,7 +150,7 @@ class BridgeChatModel(ChatModel):
 def build_client(settings: Settings):
     """The shared async client for the configured profile; created once in `lifespan`."""
     if settings.model_profile == PROFILE_FAKE:
-        return FakeAsyncClient()
+        return FakeAsyncClient(fail=settings.fake_model_failure)
     if settings.model_profile == PROFILE_GEMINI:
         import os
         key = os.environ.get("GEMINI_API_KEY") or cfg.GEMINI_API_KEY

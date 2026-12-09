@@ -13,6 +13,7 @@ import time
 from typing import Callable
 
 from src.agent.executor import Block
+from src.agent.faults import FaultInjector
 from src.agent.guard import CONFIRM, Guard
 from src.agent.llm import ChatModel
 from src.agent.runtime import build_session
@@ -98,6 +99,9 @@ def run_agent_sync(state, principal: Principal, model: ChatModel, question: str,
                    faults=None, limits=None) -> dict:
     """Blocking. Call it with `asyncio.to_thread`. `faults` and `limits` are for the eval runner (per-task values)."""
     doc_flags: list[dict] = []
+    spec = getattr(getattr(state, "settings", None), "faults", "")
+    if faults is None and spec:
+        faults = FaultInjector(spec)                   # a new injector per request: its "first N calls" counters are per request
     names = [n for n in API_TOOLS if n != "search_corpus" or state.retriever is not None]
     retriever = state.retriever
     t0 = time.perf_counter()
