@@ -41,7 +41,8 @@ class AskResponse(BaseModel):
     steps: int
     tools_used: list[ToolUse]
     cache: str = "miss"                 # hit | miss. A hit costs no tokens and no model call.
-    stages_ms: dict[str, float] | None = None   # server time per stage (cache, setup, model, retrieval, tools, other)
+    stages_ms: dict[str, float] | None = None   # server time per stage (guard, cache, setup, model, retrieval, tools, other)
+    pii_masked: dict[str, int] = Field(default_factory=dict)   # kind -> how many values of the QUESTION were masked
 
 
 class JobCreated(BaseModel):
