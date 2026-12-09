@@ -2,7 +2,8 @@
 # Run: cp .env.example .env, set SERVICE_API_KEYS, then `docker compose up --build` (MODEL_PROFILE=fake needs no model key).
 # Env read from .env or the shell: SERVICE_API_KEYS (required), MODEL_PROFILE, GEMINI_API_KEY, GEMINI_MODEL,
 # GEMINI_INPUT_PRICE_PER_1K, GEMINI_OUTPUT_PRICE_PER_1K, OLLAMA_HOST_FROM_CONTAINER, OLLAMA_MODEL,
-# RATE_LIMIT_REQUESTS, RATE_LIMIT_WINDOW_SECONDS, DAILY_TOKEN_BUDGET, CACHE_TTL_SECONDS, RETRIEVER (see .env.example).
+# RATE_LIMIT_REQUESTS, RATE_LIMIT_WINDOW_SECONDS, DAILY_TOKEN_BUDGET, CACHE_TTL_SECONDS, RETRIEVER, ALERT_ERROR_RATE,
+# ALERT_WINDOW_SECONDS, ALERT_MIN_REQUESTS, ALERT_BUDGET_FRACTION, FAULTS, FAKE_MODEL_FAILURE (see .env.example).
 services:
   api:
     build: .
@@ -25,6 +26,15 @@ services:
       DAILY_TOKEN_BUDGET: ${DAILY_TOKEN_BUDGET:-2000000}
       CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-3600}
       RETRIEVER: ${RETRIEVER:-}
+      LOG_DIR: /app/logs                 # errors.log and traces.jsonl live in the `logs` volume (see README, Observability)
+      ALERT_ERROR_RATE: ${ALERT_ERROR_RATE:-0.2}
+      ALERT_WINDOW_SECONDS: ${ALERT_WINDOW_SECONDS:-300}
+      ALERT_MIN_REQUESTS: ${ALERT_MIN_REQUESTS:-10}
+      ALERT_BUDGET_FRACTION: ${ALERT_BUDGET_FRACTION:-0.8}
+      FAULTS: ${FAULTS:-}                          # tool faults for every request: tests and demos only
+      FAKE_MODEL_FAILURE: ${FAKE_MODEL_FAILURE:-}  # MODEL_PROFILE=fake only: the model "provider" is down
+    volumes:
+      - logs:/app/logs
     # Hardening: non-root (the image sets USER app), no capabilities, no privilege gain.
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -47,3 +57,6 @@ services:
       timeout: 3s
       retries: 10
     restart: unless-stopped
+
+volumes:
+  logs:

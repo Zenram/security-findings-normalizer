@@ -1,0 +1,75 @@
+{
+  "uptime_seconds": 5.4,
+  "latency": {
+    "answer_seconds": {
+      "n": 13,
+      "p50": 0.0,
+      "p95": 0.0,
+      "p99": 0.0
+    },
+    "cache_hit_seconds": {
+      "n": 0,
+      "p50": null,
+      "p95": null,
+      "p99": null
+    },
+    "http_seconds": {
+      "n": 15,
+      "p50": 0.0014,
+      "p95": 0.0165,
+      "p99": 0.0165
+    }
+  },
+  "traffic": {
+    "requests": 15,
+    "by_endpoint": {
+      "/health": 1,
+      "/metrics": 1,
+      "/ask": 13
+    },
+    "by_status": {
+      "200": 2,
+      "503": 13
+    },
+    "cache": {
+      "miss": 13
+    },
+    "stop": {
+      "model_error": 13
+    }
+  },
+  "errors": {
+    "provider": {
+      "unavailable": 13
+    },
+    "tools": {},
+    "http_5xx": 13,
+    "guard_input_blocked": 0,
+    "guard_document_flagged": 0,
+    "abstained": 0,
+    "abstained_share": null
+  },
+  "saturation": {
+    "rate_limited": 0,
+    "budget_exhausted": 0,
+    "store_unavailable": 0,
+    "jobs_running": 0,
+    "budget": {
+      "used_tokens": 0,
+      "limit_tokens": 2000000,
+      "used_share": 0.0
+    }
+  },
+  "guard": {
+    "screened": 13,
+    "pii.EMAIL": 1,
+    "pii.PHONE": 1
+  },
+  "alerts": [
+    {
+      "name": "provider_errors_high",
+      "firing": true,
+      "detail": "13 of 13 model requests failed (100%) in the last 300 s (alert at 20% with at least 10 requests)"
+    }
+  ]
+}

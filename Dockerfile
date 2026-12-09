@@ -26,10 +26,11 @@ COPY data/corpus_agent ./data/corpus_agent
 RUN python main.py --ingest \
  && python -c "from src.agent.tools import default_retriever_factory as f; r = f(); print('index built:', len(r.chunks), 'chunks')"
 
-# Run as the unprivileged user app (uid/gid 999, our base-image convention); only data/rag is writable.
+# Run as the unprivileged user app (uid/gid 999, our base-image convention); only data/rag and logs/ (error log, traces) are writable.
 RUN groupadd -r -g 999 app \
  && useradd -m --no-log-init -r -u 999 -g app app \
- && chown -R app:app /app/data/rag
+ && mkdir -p /app/logs \
+ && chown -R app:app /app/data/rag /app/logs
 USER app
 
 EXPOSE 8000
