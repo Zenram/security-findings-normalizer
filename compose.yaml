@@ -1,10 +1,7 @@
-# Part 4: api + redis. ONE api container and ONE uvicorn worker (do not scale replicas).
+# Part 4 service: api + redis. ONE api container and ONE uvicorn worker (do not scale replicas).
 # Run: cp .env.example .env, set SERVICE_API_KEYS, then `docker compose up --build` (MODEL_PROFILE=fake needs no model key).
-# Env read from .env or the shell: SERVICE_API_KEYS (required), MODEL_PROFILE, GEMINI_API_KEY, GEMINI_MODEL,
-# GEMINI_INPUT_PRICE_PER_1K, GEMINI_OUTPUT_PRICE_PER_1K, OLLAMA_HOST_FROM_CONTAINER, OLLAMA_MODEL,
-# RATE_LIMIT_REQUESTS, RATE_LIMIT_WINDOW_SECONDS, DAILY_TOKEN_BUDGET, CACHE_TTL_SECONDS, RETRIEVER, ALERT_ERROR_RATE,
-# ALERT_WINDOW_SECONDS, ALERT_MIN_REQUESTS, ALERT_BUDGET_FRACTION, FAULTS, FAKE_MODEL_FAILURE, FALLBACK_CHAIN, GEMINI_LITE_MODEL,
-# GEMINI_LITE_INPUT_PRICE_PER_1K, GEMINI_LITE_OUTPUT_PRICE_PER_1K, FAKE_BACKUP_FAILURE (see .env.example).
+# Every `docker compose` command (also exec, logs, down) needs SERVICE_API_KEYS in the environment or in .env.
+# Settings come from .env or the shell and are explained in .env.example; the guide is QUICKSTART_PART4.md.
 services:
   api:
     build: .

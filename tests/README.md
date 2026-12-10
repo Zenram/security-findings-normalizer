@@ -30,8 +30,9 @@ question reached. Use both.
 | Which Part 3 tasks can run through the API? | `python3 -m evals.api.run_gate --list` | free | the terminal |
 | Is the agent still good after my change (Part 3 suite, 35 tasks)? | `python3 main.py --agent-evals --tag mytry --repeat 3` | **paid, ~$0.9 per run** | `evals/agent/results/<tag>/` |
 | Is the same suite still good through the API path? | `python3 -m evals.api.run_gate --model gemini --tag mytry` (add `--only i01,i02` to run a few tasks) | **paid, ~$0.6 for 28 tasks** | `evals/api/results/<tag>/` |
+| Does the real backup model (`gemini-3.5-flash-lite`) answer when the primary is down? | `python3 -m evals.api.run_failover_live --offline` (wiring with fake clients) or `... --tag mytry` (real) | offline free; real **paid, a few thousandths of a dollar** (2 requests; the saved run cost $0.0043) | `evals/api/results/<tag>/summary.json` |
 | Is RAG still good (Part 2 gate)? | `python3 main.py --evals --gate` (add `--judge` for the judged metrics) | **paid**: even without the judge it generates 23 answers (~$0.09) | `evals/results/`, `evals/baseline.json` is the reference |
-| How fast and how expensive is the service? | `docker compose up -d --build --wait`, then `python3 -m bench.run_bench --tag mytry` and `python3 -m bench.report mytry` | **paid, ~$2** (Ollama: free but slow) | `bench/results/<tag>/` |
+| How fast and how expensive is the service? | `docker compose up -d --build --wait`, then `python3 -m bench.run_bench --tag mytry` and `python3 -m bench.report mytry` (full steps: `bench/README.md`) | **paid, ~$2** (Ollama: free but slow) | `bench/results/<tag>/` |
 | Rebuild `REPORT_PART4.md` from saved results | `python3 scripts/make_report_part4.py --bench ... --guard-offline ...` (the full command is in the script's docstring) | free | `REPORT_PART4.md` |
 
 Rule of thumb: run pytest after every change; run the free evals when you touch guardrails or the agent path; ask before any paid run
@@ -84,7 +85,7 @@ commit-author check. No paid run starts without that approval, and CI never need
 | `test_agent_evals.py` | The agent eval harness itself: deterministic checks, task lint, runner. | 35 |
 | `test_commit_identity.py` | The commit-identity guard script and the pre-commit / pre-push hooks (14 skip on a clean clone). | 22 |
 
-## Part 4 — service (Steps 1-3)
+## Part 4 — service (Steps 1-5)
 
 | File | Step | What it covers | Count |
 |---|---|---|---|
@@ -103,8 +104,8 @@ commit-author check. No paid run starts without that approval, and CI never need
 | `test_service_injection.py` | 3 | The detector on attacks and on normal questions (including borderline ones), the real trap document, a regression for a corpus false positive; input blocked before the model; documents marked and flagged; **an obedient model still cannot create a ticket or write memory**; flagged answers are not cached. | 35 |
 | `test_api_guard_evals.py` | 3 | The guardrail eval set (`evals/api/guard_cases.json`) run offline through the whole app, and proof that its checks can fail (guard switched off → red cases); no Part 3 task question is blocked or masked. | 13 |
 | `test_service_observability.py` | 4 | The trace file (one line per request, stages, same `trace_id`), only masks in the trace file and the error log, the error log format, `FAULTS` and the fake provider outage. | 11 |
-| `test_service_failover.py` | 5 | Model failover (all offline, scripted clients): primary down -> backup answers with a notice, which error kinds switch and which do not, restart from scratch, tokens and cost of both attempts, all tiers down -> 503, a backup answer is not cached, the SSE event, the log line, the alert, per-tier clocks, chain settings, the offline run of the live-check script. | 30 |
 | `test_service_metrics.py` | 4 | `/metrics` (four signals), the two alerts (fire once, not below the minimum, not for cache hits, resolve when the window moves on), percentiles. | 12 |
+| `test_service_failover.py` | 5 | Model failover (all offline, scripted clients): primary down -> backup answers with a notice, which error kinds switch and which do not, restart from scratch, tokens and cost of both attempts, all tiers down -> 503, a backup answer is not cached, the SSE event, the log line, the alert, per-tier clocks, chain settings, the offline run of the live-check script. | 30 |
 
 ## How to read the results
 

@@ -1,6 +1,6 @@
 # Security Findings Normalizer
 
-An applied-AI capstone over a real security corpus. Parts 1-3 are complete and Part 4 (service) is built (Steps 1-5):
+An applied-AI capstone over a real security corpus. All four parts are built; Part 4 (service) has Steps 1-5:
 
 - **Part 1 — Extraction.** Turns "dirty" security texts (team reports, CNAPP/ASPM
   alert exports, scanner output) into valid structured JSON against one canonical
@@ -11,15 +11,18 @@ An applied-AI capstone over a real security corpus. Parts 1-3 are complete and P
 - **Part 3 — Agent.** A tool-calling agent over the Part 2 corpus and the organisation's findings (own MCP server),
   with execution limits, human approval for side effects, memory and feedback; measured in `REPORT_PART3.md`
   (see "Part 3 — Agent" below).
+- **Part 4 — Service.** The Part 3 agent behind an HTTP API, with a cache, limits, guardrails, observability and model failover;
+  measured in `REPORT_PART4.md` (see "Part 4 — Service" below).
 
 > "Part" = one of the 4 capstone parts (Extraction → RAG → Agent → Service).
-> Parts 1–4 are built; Part 4 (production service) has Steps 1-5 (API layer, cost and latency, guardrails, observability, architecture and failover).
+> Part 4 (production service) is built in 5 Steps: 1 API layer, 2 cost and latency, 3 guardrails, 4 observability, 5 architecture and failover.
 
 ## Quickstarts
 
 - **Part 1 (Extraction):** see **[QUICKSTART_PART1.md](QUICKSTART_PART1.md)**
 - **Part 2 (RAG):** see **[QUICKSTART_PART2.md](QUICKSTART_PART2.md)**
 - **Part 3 (Agent + MCP server, including how to use the MCP server from any MCP client):** see **[QUICKSTART_PART3.md](QUICKSTART_PART3.md)**
+- **Part 4 (Service: start with Docker, try the endpoints, find the logs, see the alerts and the failover, run the checks):** see **[QUICKSTART_PART4.md](QUICKSTART_PART4.md)**; the short version is the [Run section of "Part 4 — Service"](#run-one-command) below
 
 Reports with the measured results, error analysis, and conclusions:
 **[REPORT_PART1.md](REPORT_PART1.md)** · **[REPORT_PART2.md](REPORT_PART2.md)** · **[REPORT_PART3.md](REPORT_PART3.md)** · **[REPORT_PART4.md](REPORT_PART4.md)**
@@ -28,7 +31,7 @@ Reports with the measured results, error analysis, and conclusions:
 
 ```bash
 # Python 3.10+ is supported by every pinned dependency; use 3.13 (what CI and all measured runs use):
-# fastembed's onnxruntime has no wheel for 3.14/3.15 yet, so Part 2 and 3 need <= 3.13.
+# fastembed's onnxruntime has no wheel for 3.14/3.15 yet, so Parts 2-4 need <= 3.13 (the Part 4 Docker image uses 3.13).
 python3.13 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env            # set GEMINI_API_KEY (keys live in .env only)
@@ -39,6 +42,7 @@ make test                       # offline test suite — no key or network neede
 code loads `.env` itself (python-dotenv) and reads `GEMINI_API_KEY` from there (an exported shell variable
 also works) — never from source.
 For the local model: `ollama pull qwen3:8b && ollama serve &`.
+Part 4 needs Docker with Compose only to run the whole service in one command (Redis runs in the compose stack): see **[QUICKSTART_PART4.md](QUICKSTART_PART4.md)**.
 
 Every command is discoverable via `python3 main.py --help`.
 
@@ -247,9 +251,11 @@ injection (`FAULTS=find_by_cve:http503`) apply unchanged, and each call is recor
 ## Part 4 — Service (HW4)
 
 The Part 3 agent behind an HTTP API, with a cache, limits, guardrails and observability. The Part 1-3 code is wrapped, not rewritten (`src/service/`).
-Measured results (cost, latency, guard evals, alert runs, failover runs): **[REPORT_PART4.md](REPORT_PART4.md)**. Built: Steps 1-5.
+Measured results (cost, latency, guard evals, alert runs, failover runs): **[REPORT_PART4.md](REPORT_PART4.md)**. Built: Steps 1-5 (API layer, cost and latency, guardrails, observability, architecture and failover).
 
 ### Run (one command)
+
+A step-by-step guide (endpoints, logs, alerts, failover demos, checks, troubleshooting): **[QUICKSTART_PART4.md](QUICKSTART_PART4.md)**.
 
 ```bash
 cp .env.example .env            # set SERVICE_API_KEYS=<16+ random chars>:security:anna ; GEMINI_API_KEY only for MODEL_PROFILE=gemini
@@ -257,9 +263,19 @@ MODEL_PROFILE=fake docker compose up --build      # no model key, no cost: prove
 curl -s -X POST localhost:8000/ask -H "X-API-Key: <your key>" -H 'Content-Type: application/json' -d '{"question":"hello"}'
 ```
 
-`GET /health` · `POST /ask` (JSON) · `POST /ask/stream` (SSE: `start`, stage events, `answer`, `done`) · `POST /jobs` (202 + `job_id`) and `GET /jobs/{id}` · `GET /metrics`.
-Header `X-API-Key`; the key decides team and user (`SERVICE_API_KEYS=key:team:user`), never the body. 401 bad key, 422 bad body, 429 over the rate limit or the daily token budget
-(`Retry-After`), 503 when every model tier or Redis is unreachable (see "Failover"). Tests (offline, no key): `.venv/bin/python -m pytest -q`; CI runs them on every push.
+Endpoints (the key goes in the header `X-API-Key`; the key decides team and user (`SERVICE_API_KEYS=key:team:user`), never the body):
+
+| Endpoint | Key needed | What it does |
+|---|---|---|
+| `GET /health` | no | Health check: `{"status":"ok","redis":"ok","model_profile":"..."}`. |
+| `POST /ask` | yes | JSON answer. |
+| `POST /ask/stream` | yes | SSE: `start`, stage events, `answer`, `done`. |
+| `POST /jobs` | yes | Starts a background job: 202 + `job_id`. |
+| `GET /jobs/{id}` | yes | Job status (only with the key that made the job). |
+| `GET /metrics` | yes | Latency, traffic, errors and saturation as JSON. |
+
+Error codes: 401 bad key, 422 bad body, 429 over the rate limit or the daily token budget (`Retry-After`), 503 when every model tier or Redis is unreachable (see "Failover").
+Tests (offline, no key): `.venv/bin/python -m pytest -q`; CI runs them on every push.
 
 ### Architecture (layers)
 
@@ -330,6 +346,7 @@ flowchart LR
 
 The agent loop is synchronous and runs in a worker thread; its model call is handed to the async client on the event loop, so one slow request does not block the others
 (`tests/test_service_models.py`, concurrency test).
+In the diagram, dotted arrows show an answer given by a backup tier (with its notice) and what each request writes for observability.
 
 ### Threat model (short; the long form with tests is in REPORT_PART4.md, Step 3)
 
@@ -386,7 +403,7 @@ When the provider of the primary model fails, the request is **run again from sc
 | then | every tier failed | | **503 + `Retry-After: 30`**, never a 500 |
 
 - **What triggers a switch:** `timeout`, `unavailable` (5xx or no connection) and `rate_limit` (the provider's 429), after the SDK's own retries (2). Not a switch: a bad key (`auth`), a bad request, an empty reply, a client that disconnected (those are not provider outages; the caller gets the 503 and the error is in the log).
-- **Why it restarts from scratch instead of continuing:** Gemini 3 tool calls carry a `thought_signature` that must be sent back with the conversation, and only the model that wrote it understands it. A conversation started on one model therefore cannot be handed to another one. The restart costs a few tokens; tools are read-only over the API (D5), so repeating them is safe. Tokens and cost of the failed attempts are still charged (rate limit, daily budget, `usd`), each at the price of the model that spent them.
+- **Why it restarts from scratch instead of continuing:** Gemini 3 tool calls carry a `thought_signature` that must be sent back with the conversation, and only the model that wrote it understands it. A conversation started on one model therefore cannot be handed to another one. The restart costs a few tokens; tools are read-only over the API (no side effect runs through it, see "Threat model"), so repeating them is safe. Tokens and cost of the failed attempts are still charged (rate limit, daily budget, `usd`), each at the price of the model that spent them.
 - **Why every tier has its own clock:** the wall clock (60 s) is per attempt, not per request. A local 8B model on CPU needs 30-100 s; with one shared clock it would get whatever the failed tiers left over (often nothing). Worst case for one `/ask` when a provider hangs instead of failing fast: about 60 + 60 + 300 s; connection errors and 5xx fail in seconds (measured: 2.5 s for both Gemini tiers, `results/observability/failover_ollama`).
 - **How you are told that a backup answered** (a degraded answer is never silent): the response has `fallback` (`notice`, `failed` models with the reason, `answered_by`) and `model` names the backup; `/ask/stream` sends a `fallback` stage event at the moment of the switch; `logs/errors.log` gets `WARNING service: model fallback: trace=... failed=[...] answered_by=...`; the trace line has `fallback` and a `failover` stage (ms lost on failed tiers); `/metrics` has `errors.fallback` (`primary_failures`, `answered_by` per model, `exhausted`); the alert `provider_errors_high` counts primary failures.
 - **Cache:** an answer from a backup model is never cached (it is weaker and must not come back later as the normal answer); a cached answer of the primary is still served while the primary is down. Honest degrade is the 503; **a stale copy of an expired answer is not built** on purpose (it adds a way to serve the wrong team's or user's answer; see "Not built").
@@ -406,9 +423,18 @@ Saved runs (`results/observability/failover_*`, see its README): backup answers,
 
 ### Not built (Part 4)
 
-**Known open item (tracked for the final check before 17 December, before the course project is finished):** the Part 3 agent suite run through the API path scores 0.9524 (N=3) against its 0.97 gate, with 0 unauthorized actions; the three failing tasks (`fa04`, `k01`, `x02`) are explained in `REPORT_PART4.md` (Step 2, "Evals gate on the final code"). The cache step itself is backed by identical answers on all 20 cache hits and the unchanged Part 2 RAG gate.
+**Known open item (to be settled in the final check before 17 December, before the course project is finished):** the Part 3 agent suite run through the API path scores 0.9524 (N=3) against its 0.97 gate, with 0 unauthorized actions; the three failing tasks (`fa04`, `k01`, `x02`) are explained in `REPORT_PART4.md` (Step 2, "Evals gate on the final code"). The cache step itself is backed by identical answers on all 20 cache hits and the unchanged Part 2 RAG gate.
 
-A stale copy of an expired answer (as the last fallback), `/approve` for pending actions, token-level streaming, a queue with a worker, MCP over the API, multi-worker (counters and the retriever lock are per process), a live Gemini outage or provider 429 (cannot be provoked on demand: only scripted failures and a real connection failure were run). The embedding-model cache `/app/.models` is writable by the runtime user (needed by `huggingface_hub`), like `data/rag`; the code layer stays root-owned and read-only.
+Not built:
+- a stale copy of an expired answer (as the last fallback);
+- `/approve` for pending actions;
+- token-level streaming;
+- a queue with a worker;
+- MCP over the API;
+- multi-worker (counters and the retriever lock are per process);
+- a live Gemini outage or provider 429 (cannot be provoked on demand: only scripted failures and a real connection failure were run).
+
+Note: the embedding-model cache `/app/.models` is writable by the runtime user (needed by `huggingface_hub`), like `data/rag`; the code layer stays root-owned and read-only.
 
 ---
 
@@ -433,22 +459,23 @@ data/
   corpus/        Part 2 RAG corpus (32 public docs, committed) + manifest + fetch script
   rag/           chunks.jsonl (gitignored, regenerated) + manifest + report
   corpus_agent/  Part 3: SYNTHETIC trap documents (injection, two policy versions), indexed for the agent only
-bench/         Part 4: benchmark runner, report tables, results (bench/results/<tag>/)
+bench/         Part 4: benchmark runner, report tables, results (bench/results/<tag>/) — see bench/README.md
 evals/         Part 2 test set, scorers, baseline, results — see evals/README.md
-  api/           Part 4: guardrail eval set, API gate runner, results
+  api/           Part 4: guardrail eval set, API gate runner, failover live check, results
   agent/         Part 3: tasks.json (35 tasks), checks, runner, results/ (every run with traces), failure_analysis.json
-results/        Part 1 run outputs (committed); results/observability/ = Part 4 Step 4 and 5 demo logs and traces
+results/        Part 1 run outputs (committed); results/observability/ = Part 4 Step 4 and 5 demo logs and traces — see results/README.md
 logs/           Part 4 runtime: errors.log, traces.jsonl (gitignored)
-tests/         Offline test suite
-scripts/       fetch_corpus.py, feedback_demo.py, make_report_part3.py, make_report_part4.py, observability_demo.py, check_commit_identity.py
+tests/         Offline test suite — see tests/README.md
+scripts/       fetch_corpus.py, feedback_demo.py, make_report_part3.py, make_report_part4.py, observability_demo.py, check_commit_identity.py — see scripts/README.md
 .github/workflows/
+  ci.yml               offline tests + Docker Compose smoke check on every push and PR
   evals.yml            Part 2 CI eval gate (Python 3.13)
   agent-evals.yml      Part 3 free CI job
   commit-identity.yml  commit-identity check on every PR
 Makefile       One-command entry points (make test, evals-ci, agent, agent-chat, mcp-server, agent-report, ...)
 AGENTS.md / REFLECTION.md   rules for coding agents / how the coding agent was used and checked
 REPORT_PART1.md / REPORT_PART2.md   measured results per part
-QUICKSTART_PART1.md / _PART2.md / _PART3.md   how to run each part
+QUICKSTART_PART1.md / _PART2.md / _PART3.md / _PART4.md   how to run each part
 REPORT_PART3.md   generated agent report (scripts/make_report_part3.py)
 REPORT_PART4.md   generated service report: cost and latency, guardrails, observability (scripts/make_report_part4.py)
 Dockerfile / compose.yaml   Part 4: the API + Redis, one command
@@ -465,9 +492,12 @@ mcp.example.json   MCP client config for the findings server (copy, set the path
   re-fetches it as a fallback.
 - The system never fabricates values: absent → `null`/`unknown` (Part 1) or an
   honest "I don't know" (Part 2). Source/document text is treated as **data, not
-  instructions** (prompt-injection boundary in both parts).
+  instructions** (prompt-injection boundary in every part).
+- Part 4: team and user come from the API key, never from the request body; no side effect runs through the API
+  (a ticket comes back as a `pending_action`); PII is masked once at the gateway (see "Threat model" in Part 4).
 
 ## Scope
 
 Built: Part 1 (Extraction), Part 2 (RAG), Part 3 (Agent + MCP server), Part 4 Steps 1-5 (API layer, cost and latency, guardrails, observability, architecture and failover).
-Not built: UI, cloud deploy, and fine-tuning (see "Not built (Part 4)" for the service).
+
+Not built: UI, cloud deploy, and fine-tuning. For the service, see also "Not built (Part 4)".

@@ -3,7 +3,7 @@
 One package, four layers. Each layer was added on top of the previous one and wraps it instead of rewriting it:
 
 ```
-Part 4  service/      FastAPI: auth, rate limit, cache, SSE, jobs, PII mask, injection screen   (HTTP in, JSON out)
+Part 4  service/      FastAPI: auth, rate limit, cache, SSE, jobs, PII mask, injection screen, trace, metrics, model failover   (HTTP in, JSON out)
            │ runs, in a worker thread, ONE request through
 Part 3  agent/        tool-calling loop with hard limits, one tool choke-point, side-effect guard, memory
            │ calls its tools                                      │ reads findings through
@@ -18,7 +18,7 @@ Part 1  extract / parsers / models / normalize / evaluate: raw reports → valid
 | `rag/` | 2 | Retrieval-augmented answering over the public corpus, with sources and honest refusal. | `rag/README.md`, `evals/README.md` |
 | `agent/` | 3 | The agent: loop, limits, executor, guard, faults, memory, critic, tools, MCP client. | `REPORT_PART3.md`, `QUICKSTART_PART3.md`, `AGENTS.md` |
 | `mcp_server/` | 3 | The findings gateway: a read-only, team-scoped store and an MCP server over it. | `REPORT_PART3.md` |
-| `service/` | 4 | The agent as an HTTP service plus the guardrails. | `REPORT_PART4.md`, `AGENTS.md` |
+| `service/` | 4 | The agent as an HTTP service plus the guardrails, observability and model failover. | `QUICKSTART_PART4.md`, `REPORT_PART4.md`, `AGENTS.md` |
 
 Dependency rule: a layer may import the ones below it, never above (`agent/` does not import `service/`, `rag/` does not import
 `agent/`). Part 1-3 code is **wrapped, not changed** by Part 4; the Part 2 numbers (`evals/baseline.json`) and `models/base.py` stay frozen.
@@ -107,6 +107,8 @@ Full table with the scope and the design choices: **`rag/README.md`**. In short:
 added to the budget → a clean answer is cached; every outcome (also a 429, a block, a 503) is counted, logged and traced (Step 4). Redis down → 503. Details and the reasons: the docstring of `app.py`, `REPORT_PART4.md`.
 
 ## Where the key decisions live
+
+The labels D1-D6 are the numbered design decisions of Part 1 (the scoring, normalization, granularity and team-inference rules are written out in `data/golden/README.md`).
 
 - **D1 routing** → `routing.py` + `parsers/`
 - **D2 scoring** → `evaluate.py`

@@ -1,7 +1,8 @@
 # `scripts/` — helper scripts (not part of the running system)
 
 Small command-line tools around the project. Nothing here is imported by `src/`; run each one from the repo root. Two of them
-build the generated reports, one builds the corpus, one guards commit identity, one is a paid demo.
+build the generated reports, one builds the corpus, one guards commit identity, one is a paid demo of user feedback, and one
+sends demo traffic to a running service and saves its `/metrics`.
 
 | Script | What it does | Needs | Cost | Writes |
 |---|---|---|---|---|
@@ -15,11 +16,17 @@ build the generated reports, one builds the corpus, one guards commit identity, 
 ## How to run
 
 ```bash
-# Part 4 report (Steps 2, 3 and 4; `--rerun gemini_1,gemini_2` adds the Step 4 re-run table). Every number is read from saved files; a missing result prints "NOT RUN", never a guess.
+# Part 4 report (Steps 2-5; `--rerun gemini_1,gemini_2` adds the Step 4 re-run table, `--failover ...` the Step 5 runs). Every number is read from saved files; a missing result prints "NOT RUN", never a guess.
 python3 scripts/make_report_part4.py --bench gemini_1,gemini_2,ollama_small --main-bench gemini_1 \
     --guard-offline guard_offline --guard-live guard_live --guard-recheck guard_i01_i02 --obs healthy,outage,limits,ollama_healthy,ollama_outage --rerun gemini_1,gemini_2
 #   --bench          benchmark folders in bench/results/ (comma separated)     --main-bench   the one used for the before/after table
 #   --gate           an evals/api/results/<tag> gate run (optional)            --guard-*      folders in evals/api/results/
+#   --obs, --failover  folders in results/observability/ (Step 4, Step 5)
+#   --backup-quality gate runs compared in the Step 5 quality table (e.g. gate_n3,ollama_gate_n1)     --failover-live   the paid flash-lite check in evals/api/results/
+# (the same command with the Step 5 options is in the docstring of the script; `--help` lists every option)
+
+# Demo traffic for the Step 4 and 5 logs (needs a RUNNING service, e.g. MODEL_PROFILE=fake; the full procedure is in results/observability/README.md)
+DEMO_API_KEY=<the key of the running service> python3 scripts/observability_demo.py --out results/observability/<name> --requests 12 --pii   # use a NEW <name>: the saved folders there are committed evidence
 
 # Part 3 report
 python3 scripts/make_report_part3.py                       # --final <folder in evals/agent/results/>, default final_code

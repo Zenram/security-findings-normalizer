@@ -30,7 +30,7 @@ Consequence: the answer is only as good as the golden set is *representative*.
 10 examples covering the hard cases give a **directional** answer, not a
 statistically tight one. Grow the golden set as new edge cases appear.
 
-## How scoring works (important — see CAPSTONE_PLAN D2)
+## How scoring works (important; design decision D2)
 
 A text can contain several findings; the model may return a different count or
 order. **Do not compare by position.** The harness must:
@@ -48,7 +48,7 @@ order. **Do not compare by position.** The harness must:
 Missed/spurious findings are reported separately — never folded into field
 accuracy.
 
-## Normalization (see CAPSTONE_PLAN D4)
+## Normalization (design decision D4)
 
 `severity` / `status` enums come from a **code-side mapping table**, not the
 model. The model fills `severity_raw` / `status_raw` with the original wording.
@@ -59,7 +59,7 @@ and the normalized enum the table should produce.
 (e.g. Ox `Severity` vs `Original Severity`), `severity_raw` takes the surfaced
 `Severity` value; the other is noted in `extraction_notes`.
 
-## Finding granularity (see CAPSTONE_PLAN D5)
+## Finding granularity (design decision D5)
 
 One finding per (root cause + distinct asset context). One check failing on many
 assets, reported as one issue = one finding with many `affected_assets`
