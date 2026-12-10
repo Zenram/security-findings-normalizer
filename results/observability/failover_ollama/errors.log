@@ -1,0 +1,2 @@
+[2026-12-10 08:57:30] WARNING service: model fallback: trace=7f1b57092d3440e9bc71e8c1b1d71d77 key=cdb261f2 endpoint=/ask failed=[gemini:gemini-3.5-flash (unavailable), gemini:gemini-3.5-flash-lite (unavailable)] answered_by=ollama:qwen3:8b (backup model: slower or weaker, not cached)
+[2026-12-10 08:58:02] WARNING service: model fallback: trace=2b61b571b39c44e7a48254ab16c549db key=cdb261f2 endpoint=/ask failed=[gemini:gemini-3.5-flash (unavailable), gemini:gemini-3.5-flash-lite (unavailable)] answered_by=ollama:qwen3:8b (backup model: slower or weaker, not cached)

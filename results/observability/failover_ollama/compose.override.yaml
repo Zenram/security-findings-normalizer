@@ -1,0 +1,7 @@
+# Demo only (free): Gemini's host name points at the container itself, so the primary and the gemini-lite tier fail with a REAL
+# "Connection error" (nothing leaves the machine, nothing is billed) and the REAL local Ollama model answers. Use it with:
+#   docker compose -f compose.yaml -f results/observability/failover_ollama/compose.override.yaml up -d --wait
+services:
+  api:
+    extra_hosts:
+      - "generativelanguage.googleapis.com:127.0.0.1"

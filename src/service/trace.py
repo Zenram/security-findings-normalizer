@@ -1,7 +1,7 @@
 """One JSON line per request (the trace file). Env used here: none (the folder is `LOG_DIR`, set in settings.py).
 
 A line carries the shared `trace_id` (the same id as in the response, the SSE `start` event and the log lines), the stages
-in the order a request passes them (guard, cache, setup, retrieval, model, tools, other), per model call tokens and time,
+in the order a request passes them (guard, cache, setup, failover, retrieval, model, tools, other), per model call tokens and time,
 per tool name, status and time, tokens and cost. EVERY text field goes through `pii.mask()` before it is written:
 the question is already masked at the gateway, the answer and the tool results are not.
 """
@@ -17,7 +17,7 @@ from src.service.pii import mask
 from src.service.schemas import AskResponse
 
 TRACE_NAME = "traces.jsonl"
-STAGE_ORDER = ("guard", "cache", "setup", "retrieval", "model", "tools", "other")
+STAGE_ORDER = ("guard", "cache", "setup", "failover", "retrieval", "model", "tools", "other")
 ID_FIELDS = frozenset({"trace_id", "ts", "endpoint", "key_id", "model"})   # not free text: a mask could corrupt a hex id
 
 
@@ -51,6 +51,7 @@ def trace_record(resp: AskResponse, *, endpoint: str, key_id: str, team: str, qu
         "tools": [{"name": c["name"], "status": c["status"], "ms": c.get("ms", 0)} for c in t.get("tool_calls", [])],
         "pii_masked": resp.pii_masked,
         "guard_flags": [f.model_dump() for f in resp.guard_flags],
+        "fallback": resp.fallback.model_dump() if resp.fallback else None,
         "faults_fired": len(t.get("faults_fired", [])),
     }
 

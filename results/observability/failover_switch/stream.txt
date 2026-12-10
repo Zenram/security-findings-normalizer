@@ -1,0 +1,21 @@
+event: start
+data: {"trace_id": "8cf8bf267b17402e8b07c3a52ba3e667"}
+
+event: stage
+data: {"stage": "model", "status": "start"}
+
+event: stage
+data: {"stage": "fallback", "from": "fake:service-smoke", "to": "fake:backup", "reason": "unavailable"}
+
+event: stage
+data: {"stage": "model", "status": "start"}
+
+event: stage
+data: {"stage": "model", "status": "end", "ms": 0, "tool_calls": 0}
+
+event: answer
+data: {"trace_id": "8cf8bf267b17402e8b07c3a52ba3e667", "answer": "[fake backup model] The fallback tier answered; this is not a real answer.", "stop": "answered", "stop_detail": "", "pending_action": null, "partial": null, "model": "fake:backup", "tokens_in": 10, "tokens_out": 10, "usd": 0.0, "seconds": 0.0, "steps": 1, "tools_used": [], "cache": "miss", "stages_ms": {"guard": 0.07, "cache": 0.4, "setup": 1.9, "model": 0.0, "retrieval": 0.0, "tools": 0.0, "other": 0.0, "failover": 0.0}, "pii_masked": {}, "guard_flags": [], "fallback": {"notice": "Degraded mode: fake:service-smoke (unavailable) failed. This answer comes from the backup model fake:backup, which can be slower or less accurate than the primary model. It is not cached.", "failed": [{"model": "fake:service-smoke", "reason": "unavailable"}], "answered_by": "fake:backup"}}
+
+event: done
+data: {"trace_id": "8cf8bf267b17402e8b07c3a52ba3e667"}
+

@@ -1,11 +1,12 @@
 """In-process metrics for `GET /metrics` and the two alerts. Env used here: none (thresholds come from settings.py).
 
 Four signals (Google SRE): latency (rolling p50/p95/p99), traffic (requests by endpoint and status, cache hit or miss),
-errors (provider failures by kind incl. 429, tool errors, guard blocks, the share of "I don't know" answers) and
+errors (provider failures by kind incl. 429, backup-model answers, tool errors, guard blocks, the share of "I don't know" answers) and
 saturation (rate-limit and budget refusals, jobs running, the caller's daily budget). Counters live in this process:
 ONE uvicorn worker (see README), reset on restart.
 
-Alerts (condition, who, what to do: README "Alerts"): `provider_errors_high` and `budget_near_limit`. Each logs ONE
+Alerts (condition, who, what to do: README "Alerts"): `provider_errors_high` (counts PRIMARY failures, also the ones a backup model
+rescued, so the alert does not go quiet when failover works) and `budget_near_limit`. Each logs ONE
 ERROR line to the error log when it starts firing and one INFO line when it clears; `/metrics` shows the current state.
 """
 
@@ -26,8 +27,9 @@ PROVIDER_ALERT = "provider_errors_high"
 BUDGET_ALERT = "budget_near_limit"
 # Who is told and what to do (the same text as README.md, section "Alerts"; the error log line carries it so the reader needs no other file).
 NOTIFY_AND_ACT = {
-    PROVIDER_ALERT: "Notify: on-call engineer. Action: open the provider status page, then `grep 'model provider failed' errors.log` "
-                    "(rate_limit = quota or too many calls, unavailable/timeout = provider outage); clients get 503 + Retry-After meanwhile",
+    PROVIDER_ALERT: "Notify: on-call engineer. Action: open the provider status page, then `grep -E 'model fallback|model provider failed' errors.log` "
+                    "(rate_limit = quota or too many calls, unavailable/timeout = provider outage); answers come from a backup model "
+                    "(slower or weaker, see `fallback` in the response) or, if every tier failed, clients get 503 + Retry-After",
     BUDGET_ALERT: "Notify: owner of the API key. Action: check in traces.jsonl whether the usage is expected (a loop?); raise "
                   "DAILY_TOKEN_BUDGET or stop the client; at 100% the key gets 429 until 00:00 UTC",
 }
@@ -110,13 +112,23 @@ class Metrics:
                 self._counts["answered"] += 1
                 if is_abstention(resp.answer):
                     self._counts["abstained"] += 1
-            if resp.stop == "model_error":
+            fb = resp.fallback
+            if fb is not None:                                    # the primary failed: every failed tier counts by kind
+                for f in fb.failed:
+                    self._counts[f"provider_error.{f.reason}"] += 1
+                self._counts["primary_failures"] += 1
+                if fb.answered_by:
+                    self._counts[f"fallback_answer.{fb.answered_by}"] += 1
+                else:
+                    self._counts["fallback_exhausted"] += 1
+            elif resp.stop == "model_error":
                 self._counts[f"provider_error.{(resp.stop_detail or 'other').split(':')[0].strip() or 'other'}"] += 1
+                self._counts["primary_failures"] += 1
             for t in resp.tools_used:
                 if t.status not in ("ok", "needs_confirmation"):
                     self._counts[f"tool_error.{t.status}"] += 1
             if called_model:
-                self._model_path.append((self.clock(), resp.stop == "model_error"))
+                self._model_path.append((self.clock(), resp.stop == "model_error" or fb is not None))
         self.evaluate()
 
     def note_budget(self, key_id: str, used: int, limit: int) -> None:
@@ -134,10 +146,10 @@ class Metrics:
         total = len(self._model_path)
         failed = sum(1 for _, bad in self._model_path if bad)
         if total < self.config.min_requests:
-            return False, f"{failed} of {total} model requests failed in the last {self.config.window_seconds} s (below the minimum of {self.config.min_requests})"
+            return False, f"{failed} of {total} model requests had a primary model failure in the last {self.config.window_seconds} s (below the minimum of {self.config.min_requests})"
         rate = failed / total
         return rate >= self.config.error_rate, (
-            f"{failed} of {total} model requests failed ({rate:.0%}) in the last {self.config.window_seconds} s "
+            f"{failed} of {total} model requests had a primary model failure ({rate:.0%}) in the last {self.config.window_seconds} s "
             f"(alert at {self.config.error_rate:.0%} with at least {self.config.min_requests} requests)")
 
     def evaluate(self) -> list[dict]:
@@ -193,6 +205,9 @@ class Metrics:
                 },
                 "errors": {
                     "provider": self._group("provider_error."),                # by kind: rate_limit (429), unavailable (5xx), timeout, ...
+                    "fallback": {"primary_failures": self._counts["primary_failures"],   # requests whose primary model failed
+                                 "answered_by": self._group("fallback_answer."),         # backup model -> answers it gave
+                                 "exhausted": self._counts["fallback_exhausted"]},       # every tier failed (a 503)
                     "tools": self._group("tool_error."),
                     "http_5xx": self._counts["http_5xx"],
                     "guard_input_blocked": guard.get("input_blocked", 0),

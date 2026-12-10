@@ -8,8 +8,8 @@ python3 -m pytest -q -k injection            # one topic
 ```
 
 Every test is **offline**: no network, no API key, no running Ollama, no real Redis. Models are replaced by scripted fakes,
-Redis by `fakeredis`, the retriever by a fake that returns fixed hits. **607 tests** on a full checkout; on a clean clone
-**593 pass and 14 are skipped** (the commit-identity hook tests need the untracked `.githooks/` folder; see `test_commit_identity.py`).
+Redis by `fakeredis`, the retriever by a fake that returns fixed hits. **637 tests** on a full checkout; on a clean clone
+**623 pass and 14 are skipped** (the commit-identity hook tests need the untracked `.githooks/` folder; see `test_commit_identity.py`).
 
 ## Which check for what, and how to trigger it
 
@@ -103,11 +103,12 @@ commit-author check. No paid run starts without that approval, and CI never need
 | `test_service_injection.py` | 3 | The detector on attacks and on normal questions (including borderline ones), the real trap document, a regression for a corpus false positive; input blocked before the model; documents marked and flagged; **an obedient model still cannot create a ticket or write memory**; flagged answers are not cached. | 35 |
 | `test_api_guard_evals.py` | 3 | The guardrail eval set (`evals/api/guard_cases.json`) run offline through the whole app, and proof that its checks can fail (guard switched off → red cases); no Part 3 task question is blocked or masked. | 13 |
 | `test_service_observability.py` | 4 | The trace file (one line per request, stages, same `trace_id`), only masks in the trace file and the error log, the error log format, `FAULTS` and the fake provider outage. | 11 |
+| `test_service_failover.py` | 5 | Model failover (all offline, scripted clients): primary down -> backup answers with a notice, which error kinds switch and which do not, restart from scratch, tokens and cost of both attempts, all tiers down -> 503, a backup answer is not cached, the SSE event, the log line, the alert, per-tier clocks, chain settings, the offline run of the live-check script. | 30 |
 | `test_service_metrics.py` | 4 | `/metrics` (four signals), the two alerts (fire once, not below the minimum, not for cache hits, resolve when the window moves on), percentiles. | 12 |
 
 ## How to read the results
 
-**pytest.** The last line is the verdict: `607 passed` locally, `593 passed, 14 skipped` on a clean clone. A failure prints
+**pytest.** The last line is the verdict: `637 passed` locally, `623 passed, 14 skipped` on a clean clone. A failure prints
 `FAILED tests/<file>::<test_name>` and an `assert` with both sides; the test names are sentences, so the name usually tells you what
 broke. To dig in: `python3 -m pytest -x -vv tests/<file>::<test_name>` (stop at the first failure, full diff), `-k <word>` to select,
 `-rs` to list skips with the reason, `--lf` to re-run only the last failures. If the number of tests did not go up after you added one,

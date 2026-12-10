@@ -26,11 +26,12 @@ COPY data/corpus_agent ./data/corpus_agent
 RUN python main.py --ingest \
  && python -c "from src.agent.tools import default_retriever_factory as f; r = f(); print('index built:', len(r.chunks), 'chunks')"
 
-# Run as the unprivileged user app (uid/gid 999, our base-image convention); only data/rag and logs/ (error log, traces) are writable.
+# Run as the unprivileged user app (uid/gid 999, our base-image convention); only data/rag, .models and logs/ are writable.
+# .models (the embedding model cache) is owned by app because huggingface_hub reads and rewrites small tree-cache files in it at run time; as root-owned 0600 files they logged a WARNING per new query.
 RUN groupadd -r -g 999 app \
  && useradd -m --no-log-init -r -u 999 -g app app \
  && mkdir -p /app/logs \
- && chown -R app:app /app/data/rag /app/logs
+ && chown -R app:app /app/data/rag /app/logs /app/.models
 USER app
 
 EXPOSE 8000

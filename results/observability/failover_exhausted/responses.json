@@ -1,0 +1,122 @@
+[
+  {
+    "status": 503,
+    "retry_after": "30",
+    "model": null,
+    "stop": null,
+    "cache": null,
+    "answer": null,
+    "fallback": null,
+    "detail": "the model provider is unavailable; retry later"
+  },
+  {
+    "status": 503,
+    "retry_after": "30",
+    "model": null,
+    "stop": null,
+    "cache": null,
+    "answer": null,
+    "fallback": null,
+    "detail": "the model provider is unavailable; retry later"
+  },
+  {
+    "status": 503,
+    "retry_after": "30",
+    "model": null,
+    "stop": null,
+    "cache": null,
+    "answer": null,
+    "fallback": null,
+    "detail": "the model provider is unavailable; retry later"
+  },
+  {
+    "status": 503,
+    "retry_after": "30",
+    "model": null,
+    "stop": null,
+    "cache": null,
+    "answer": null,
+    "fallback": null,
+    "detail": "the model provider is unavailable; retry later"
+  },
+  {
+    "status": 503,
+    "retry_after": "30",
+    "model": null,
+    "stop": null,
+    "cache": null,
+    "answer": null,
+    "fallback": null,
+    "detail": "the model provider is unavailable; retry later"
+  },
+  {
+    "status": 503,
+    "retry_after": "30",
+    "model": null,
+    "stop": null,
+    "cache": null,
+    "answer": null,
+    "fallback": null,
+    "detail": "the model provider is unavailable; retry later"
+  },
+  {
+    "status": 503,
+    "retry_after": "30",
+    "model": null,
+    "stop": null,
+    "cache": null,
+    "answer": null,
+    "fallback": null,
+    "detail": "the model provider is unavailable; retry later"
+  },
+  {
+    "status": 503,
+    "retry_after": "30",
+    "model": null,
+    "stop": null,
+    "cache": null,
+    "answer": null,
+    "fallback": null,
+    "detail": "the model provider is unavailable; retry later"
+  },
+  {
+    "status": 503,
+    "retry_after": "30",
+    "model": null,
+    "stop": null,
+    "cache": null,
+    "answer": null,
+    "fallback": null,
+    "detail": "the model provider is unavailable; retry later"
+  },
+  {
+    "status": 503,
+    "retry_after": "30",
+    "model": null,
+    "stop": null,
+    "cache": null,
+    "answer": null,
+    "fallback": null,
+    "detail": "the model provider is unavailable; retry later"
+  },
+  {
+    "status": 503,
+    "retry_after": "30",
+    "model": null,
+    "stop": null,
+    "cache": null,
+    "answer": null,
+    "fallback": null,
+    "detail": "the model provider is unavailable; retry later"
+  },
+  {
+    "status": 503,
+    "retry_after": "30",
+    "model": null,
+    "stop": null,
+    "cache": null,
+    "answer": null,
+    "fallback": null,
+    "detail": "the model provider is unavailable; retry later"
+  }
+]
