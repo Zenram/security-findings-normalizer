@@ -150,10 +150,22 @@ def test_tokens_and_cost_of_every_attempt_are_charged_at_each_models_own_price()
     assert body["seconds"] >= 0 and "failover" in body["stages_ms"]
 
 
-def test_when_every_tier_fails_the_caller_gets_503_not_500():
-    with client_with(Down("unavailable"), Down("timeout")) as c:
+def test_when_every_tier_fails_the_caller_gets_503_not_500(tmp_path):
+    with client_with(Down("unavailable"), Down("timeout"), log_dir=str(tmp_path)) as c:
         r = ask(c)
+        m = c.get("/metrics", headers=H).json()
     assert r.status_code == 503 and r.headers["Retry-After"] == "30" and "provider detail" not in r.text
+    assert m["errors"]["fallback"] == {"primary_failures": 1, "answered_by": {}, "exhausted": 1}
+    assert m["errors"]["provider"] == {"unavailable": 1, "timeout": 1} and m["errors"]["http_5xx"] == 1
+    rec = [json.loads(x) for x in (tmp_path / "traces.jsonl").read_text(encoding="utf-8").splitlines()][0]
+    assert rec["http_status"] == 503 and rec["fallback"]["answered_by"] is None and len(rec["fallback"]["failed"]) == 2
+
+
+def test_no_backup_configured_keeps_the_old_behaviour():
+    with make_client(model_client=Down("unavailable")) as c:
+        r = ask(c)
+        assert r.status_code == 503 and "fallback" not in r.text
+        assert c.get("/metrics", headers=H).json()["errors"]["fallback"]["primary_failures"] == 1
 
 
 # ------------------------------------------------------------------ cache
@@ -219,6 +231,28 @@ def test_a_job_result_carries_the_fallback_notice():
         job = c.post("/jobs", json=Q, headers=H).json()
         done = c.get(job["status_url"], headers=H).json()
     assert done["status"] == "done" and done["result"]["fallback"]["answered_by"] == "fake:backup"
+
+
+def test_the_switch_is_in_the_error_log_the_trace_and_the_metrics(tmp_path):
+    with client_with(Down("unavailable"), FakeBackupClient(), log_dir=str(tmp_path)) as c:
+        body = ask(c).json()
+        m = c.get("/metrics", headers=H).json()
+    log_text = (tmp_path / "errors.log").read_text(encoding="utf-8")
+    assert re.search(r"WARNING service: model fallback: trace=%s .*failed=\[fake:primary \(unavailable\)\] answered_by=fake:backup" % body["trace_id"], log_text)
+    rec = json.loads((tmp_path / "traces.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    assert rec["model"] == "fake:backup" and rec["fallback"]["answered_by"] == "fake:backup"
+    assert "failover" in [s["name"] for s in rec["stages"]]
+    assert m["errors"]["fallback"] == {"primary_failures": 1, "answered_by": {"fake:backup": 1}, "exhausted": 0}
+    assert m["errors"]["provider"] == {"unavailable": 1}
+
+
+def test_the_provider_alert_counts_primary_failures_even_when_the_backup_saves_every_request(tmp_path):
+    with client_with(Down("unavailable"), FakeBackupClient(), log_dir=str(tmp_path), alert_min_requests=3) as c:
+        for i in range(3):
+            assert ask(c, {"question": f"question number {i}"}).status_code == 200      # every user got an answer
+        alerts = c.get("/metrics", headers=H).json()["alerts"]
+    assert alerts[0]["name"] == "provider_errors_high" and alerts[0]["firing"]
+    assert (tmp_path / "errors.log").read_text(encoding="utf-8").count("ALERT provider_errors_high FIRING") == 1
 
 
 # ------------------------------------------------------------------ run_with_failover, alone

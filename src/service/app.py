@@ -194,6 +194,10 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
         if resp.stop == "model_error":
             log.error("model provider failed: trace=%s key=%s endpoint=%s detail=%s", resp.trace_id, principal.key_id,
                       endpoint, resp.stop_detail)
+        if resp.fallback is not None and resp.fallback.answered_by:
+            log.warning("model fallback: trace=%s key=%s endpoint=%s failed=[%s] answered_by=%s (backup model: slower or weaker, not cached)",
+                        resp.trace_id, principal.key_id, endpoint,
+                        ", ".join(f"{f.model} ({f.reason})" for f in resp.fallback.failed), resp.fallback.answered_by)
         for t in resp.tools_used:
             if t.status not in ("ok", "needs_confirmation"):
                 log.warning("tool error: trace=%s key=%s tool=%s status=%s", resp.trace_id, principal.key_id, t.name,
