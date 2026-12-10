@@ -98,6 +98,7 @@ Full table with the scope and the design choices: **`rag/README.md`**. In short:
 | `jobs.py` | Background jobs in Redis (`202` + job id, status scoped to the key, restart marking). |
 | `trace.py` | Step 4: one masked JSON line per request in `logs/traces.jsonl` (`trace_id`, stages, model calls, tools, tokens, cost); every text field goes through `pii.mask()`. |
 | `metrics.py` | Step 4: in-process counters for `GET /metrics` (latency, traffic, errors, saturation), the two alerts (`provider_errors_high`, `budget_near_limit`) and the pure-ASGI middleware that counts every HTTP request. |
+| `failover.py` | Step 5: when the primary model's provider fails (timeout, 5xx, 429) re-runs the request FROM SCRATCH on the next tier (`gemini-lite`, then Ollama); each attempt has its own limits; tokens and cost of all attempts are summed; every tier failed = the usual 503. `models.py` builds the tiers (`Tier`, `build_fallbacks`). |
 | `logsetup.py` | Step 4: the `logs/errors.log` handler (WARNING and ERROR, `[date time] LEVEL logger: text`). |
 | `screen.py`, `pii.py`, `injection.py` | The input screen (Step 3): mask PII once at the gateway, block injection in the question, mark untrusted text in tool results; the log-masking record factory; in-process guard counters. |
 
@@ -116,6 +117,7 @@ added to the budget → a clean answer is cached; every outcome (also a 429, a b
 - **Identity / access scope** → the API key table (`service/settings.py`) and `mcp_server/store.py`; never a tool argument or text
 - **Limits** → `agent/limits.py` + `agent/config.py`, passed to every request by `service/app.py`
 - **Trace, metrics, alerts, error log (Step 4)** → `service/trace.py`, `service/metrics.py`, `service/logsetup.py`; wired in `service/app.py` (`observe`, `refuse`)
+- **Failover (Step 5)** → `service/failover.py` (switch rules, restart, totals), `service/models.py` (`Tier`, `build_fallbacks`), `service/settings.py` (`FALLBACK_CHAIN`, `limits_for`); wired in `service/app.py` (`answer`); a fallback answer is refused by `cache.cacheable`
 - **PII and injection (Step 3)** → `service/pii.py`, `service/injection.py`, `service/screen.py`
 - **Cache rules** → `service/cache.py` (key parts and `cacheable()`)
 - **Prompts and tool descriptors** → `prompts/` (versioned, see `prompts/README.md`), not Python
