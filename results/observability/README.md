@@ -23,7 +23,7 @@ Each folder: `traces.jsonl` (one masked JSON line per request), `errors.log` (WA
 `metrics_before.json`, `metrics_after.json` (`GET /metrics`).
 
 The `ollama_outage` run was made by pointing the stack at a dead port, not by stopping the Ollama app (macOS refused to quit it from a script); the failure the client sees is the same: TCP connection refused.
-`ollama_healthy/errors.log` has one WARNING that is not ours: the Hugging Face cache folder inside the image (`/app/.models`) is not writable by the `app` user, so `huggingface_hub` warns when a new query is embedded. It is noise, not a failure (see the handoff).
+`ollama_healthy/errors.log` has one WARNING that is not ours: the Hugging Face cache folder inside the image (`/app/.models`) is not writable by the `app` user, so `huggingface_hub` warns when a new query is embedded. It was noise, not a failure, and is fixed in Step 5 (`/app/.models` is now owned by `app` in the Dockerfile); the saved log is from before the fix.
 
 Make the Step 4 runs again (about 4 minutes, free; use the project venv: `.venv/bin/python`, the script needs `httpx`). The Step 5 runs are the same with the extra settings from the table
 (`failover_ollama` needs `ollama serve` with `qwen3:8b` running on the host and is started with `docker compose -f compose.yaml -f results/observability/failover_ollama/compose.override.yaml up -d --wait`):

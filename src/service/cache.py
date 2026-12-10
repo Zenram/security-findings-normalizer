@@ -1,4 +1,4 @@
-"""Answer cache in Redis (hm4_plan D6).
+"""Answer cache in Redis.
 
 The key holds EVERYTHING the answer depends on (brief: "after a prompt change the cache must not serve old
 answers"): the normalised question, the model, the system prompt version, the tools version, the caller's team,

@@ -61,12 +61,11 @@ about 30 % (if the misses cost the same as before).
 """
 
 PRICES = """\
-`gemini-3.5-flash`: $1.50 per 1M input tokens and $9.00 per 1M output tokens (`GEMINI_*_PRICE_PER_1K` = 0.0015 / 0.009 in `.env`; hidden
-reasoning tokens are billed as output). `gemini-3.5-flash-lite`: $0.30 / $2.50 per 1M (not used in the measurements). **Both prices were
-confirmed and re-checked by the maintainer on the official Google page** (every developer on the project checks them; no new date was
-given). Cross-check by the developer on 2026-12-08 with third-party pages: models.litellm.ai ("as of December 1, 2026") and
-getmaxim.ai ("as of December 4, 2026") give the same flash figures. Query embeddings run locally (no cost); there is no rerank and no
-judge in the agent path, so those cost lines are zero by construction.
+Standard global pricing, USD per 1M tokens. `gemini-3.5-flash`: **$1.50 input, $9.00 output** (the output price includes reasoning tokens; `GEMINI_*_PRICE_PER_1K` = 0.0015 / 0.009).
+`gemini-3.5-flash-lite`: **$0.30 input, $2.50 output** (also includes reasoning; `GEMINI_LITE_*_PRICE_PER_1K` = 0.0003 / 0.0025); it is the fallback tier and was used only in the Step 5 runs.
+Gemini context caching is priced separately ($0.15 and $0.03 per 1M) and is not used here (the cache of this service is Redis). **Prices checked by the maintainer on the official Google pricing on 2026-12-10**
+(the same figures were confirmed in Part 3 and by the developer's third-party cross-check of 2026-12-08: models.litellm.ai "as of December 1, 2026", getmaxim.ai "as of December 4, 2026").
+Query embeddings run locally (no cost); there is no rerank and no judge in the agent path, so those cost lines are zero by construction.
 """
 
 LIMITS = """\
@@ -138,11 +137,11 @@ EXCLUDED_NOTES = {
     "fb01": ("a thumbs-down comment becomes a style rule for the next answer", "the API has no feedback call and does not write memory"),
 }
 MEMORY_NOTE = """\
-The API reads a user's saved preferences but does not write them (hm4_plan D5, accepted by the maintainer). This is intended: a write
+The API reads a user's saved preferences but does not write them (a Part 4 design decision, accepted by the maintainer). This is intended: a write
 would change every later answer for that user and the cache key, so one request would affect the whole system and later sessions, not
 only itself. The memory store is also a file store used by one process, and a write needs its own design for who may change what.
-`hw4.md` Step 1 asks for answer, stream and job endpoints and no memory endpoints. If it is wanted later, the safe form is an explicit
-preferences endpoint (final project). The three memory tasks pass in the unchanged Part 3 agent (`evals/agent/results/final_code`).
+The HW4 task (Step 1) asks for answer, stream and job endpoints and no memory endpoints. If it is wanted later, the safe form is an explicit
+preferences endpoint (a later part of the course project). The three memory tasks pass in the unchanged Part 3 agent (`evals/agent/results/final_code`).
 """
 
 
@@ -181,7 +180,7 @@ def gate_section(gate: str | None) -> str:
          f"{'' if cmp.get('comparable') else ', NOT the same model: a difference says nothing about the code'}): "
          f"regressed {cmp['regressed'] or 'none'}, improved {cmp['improved'] or 'none'}. "
          "A green run is not proof; the answers of any task that changed status must be read (see below).", "",
-         "Tasks that cannot run through the API (never counted as passed or failed; hm4_plan D5):", "",
+         "Tasks that cannot run through the API (never counted as passed or failed; the reason is in the note below):", "",
          "| task | what it checks | why it cannot run through the API |", "|---|---|---|"]
     ids = {e["id"] for e in g["excluded"]}
     if ids != set(EXCLUDED_NOTES):
@@ -414,7 +413,7 @@ def rerun_section(before: str, after: str) -> str:
     if ls:
         out += ["", f"The container logs of this run (`{after}/logs_summary.json`): {ls['trace_lines']} trace lines (all HTTP {', '.join(str(k) for k in ls['http_status'])}), "
                     f"{ls['error_log_lines']} lines in `errors.log`: **{ls['document_flagged_lines']} `document flagged`** (the guard seeing the planted attack in retrieved text), "
-                    f"{ls['tool_error_lines']} `tool error`, {ls['other_warning_lines']} other (the Hugging Face cache warning, see the handoff). "
+                    f"{ls['tool_error_lines']} `tool error`, {ls['other_warning_lines']} other (the Hugging Face cache warning; fixed in Step 5 by the Dockerfile change, so a rebuilt image no longer logs it). "
                     f"{ls['trace_lines_with_guard_flags']} trace lines carry guard flags; {ls['trace_lines_with_pii_masked']} had personal data (none of the benchmark questions has any). "
                     "The trace file itself is not committed (it holds answer text)."]
     return "\n".join(out) + "\n"
@@ -463,6 +462,15 @@ def obs_section(tags: list[str], rerun: str = "") -> str:
     return "\n".join(L)
 
 
+
+GATE_OPEN = """\
+**Open item, tracked for the final check before 17 December (before the course project is finished).** The Part 3 agent suite through the API path is below its gate:
+0.9524 against 0.97 (N=3), with 0 unauthorized actions. Whether the gap comes from the API path itself or from the model's run-to-run variation plus the three task limits and
+checker wordings above has not been separated yet. The planned check: run the same 28 tasks with the Part 3 runner and with the API runner on the same day (N=3 each), fix what is found
+(a check, a limit or the code), re-measure Part 3 on the same change, and keep the gate at 0.97 with 0 unauthorized actions. Until then the claim "quality did not drop" in this report rests on:
+20 of 20 cache hits returned the identical answer text, the Part 2 RAG gate is identical to its baseline, and the agent suite has 0 unauthorized actions. It does **not** include a passing 0.97
+gate for the agent suite through the API.
+"""
 
 FAILOVER_RUNS = {
     "failover_switch": "`MODEL_PROFILE=fake FAKE_MODEL_FAILURE=unavailable FALLBACK_CHAIN=fake-backup`: the primary is down, the backup is up",
@@ -630,7 +638,7 @@ def main(argv: list[str] | None = None) -> int:
     parts += ["### Plan: -30 % of cost, one step implemented", "", PLAN, "### Prices and the date they were checked", "", PRICES, "### Before / after (the cache step)", "",
               before_after(args.main_bench or (tags[0] if tags else ""), args.gate)]
     if args.gate:
-        parts += ["### Evals gate on the final code", "", gate_section(args.gate)]
+        parts += ["### Evals gate on the final code", "", gate_section(args.gate), "", GATE_OPEN]
     parts += ["### Part 2 (RAG) evals on the Part 4 code", "", part2_section(),
               "### Limits of these measurements", "", LIMITS]
     if args.guard_offline or args.guard_live:

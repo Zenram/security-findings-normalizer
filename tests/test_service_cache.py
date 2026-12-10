@@ -1,4 +1,4 @@
-"""HW4 step 1: the Redis answer cache (hm4_plan D6): complete key, TTL, and what must never be stored."""
+"""HW4 step 1: the Redis answer cache: complete key, TTL, and what must never be stored."""
 
 from __future__ import annotations
 

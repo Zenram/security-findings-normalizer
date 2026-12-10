@@ -5,7 +5,7 @@ content-hash dedup -> chunk (structure-aware for prose, record-as-chunk for CSV)
 -> attach metadata -> write chunks.jsonl + ingest_manifest.json + a comparison
 report.
 
-Scope (locked in hm2_plan §3 / DEV_HANDOFF2 §4): 51 source files across 5 formats
+Scope (locked in the Part 2 plan): 51 source files across 5 formats
 
     doc_type          location                          format
     ---------------   -------------------------------   ------

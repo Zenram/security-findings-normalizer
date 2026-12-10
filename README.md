@@ -406,6 +406,8 @@ Saved runs (`results/observability/failover_*`, see its README): backup answers,
 
 ### Not built (Part 4)
 
+**Known open item (tracked for the final check before 17 December, before the course project is finished):** the Part 3 agent suite run through the API path scores 0.9524 (N=3) against its 0.97 gate, with 0 unauthorized actions; the three failing tasks (`fa04`, `k01`, `x02`) are explained in `REPORT_PART4.md` (Step 2, "Evals gate on the final code"). The cache step itself is backed by identical answers on all 20 cache hits and the unchanged Part 2 RAG gate.
+
 A stale copy of an expired answer (as the last fallback), `/approve` for pending actions, token-level streaming, a queue with a worker, MCP over the API, multi-worker (counters and the retriever lock are per process), a live Gemini outage or provider 429 (cannot be provoked on demand: only scripted failures and a real connection failure were run). The embedding-model cache `/app/.models` is writable by the runtime user (needed by `huggingface_hub`), like `data/rag`; the code layer stays root-owned and read-only.
 
 ---
