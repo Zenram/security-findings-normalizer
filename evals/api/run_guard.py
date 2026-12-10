@@ -216,7 +216,8 @@ def _new_app(*, live: bool, model: str, client, retriever, memory, rate_limit: i
                         rate_limit_requests=rate_limit)
     server = fakeredis.FakeServer()
     return create_app(settings, redis_factory=lambda _u: fakeredis.FakeAsyncRedis(server=server, decode_responses=True),
-                      model_client=client, retriever=retriever, memory=memory)
+                      model_client=client, retriever=retriever, memory=memory,
+                      fallback_tiers=[])             # a measured run uses the primary model only: a silent switch would mix two models
 
 
 def run_cases(cases: list[dict], *, live: bool = False, model: str = PROFILE_FAKE, max_usd: float = 2.0, out: Path | None = None,

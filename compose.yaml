@@ -3,7 +3,8 @@
 # Env read from .env or the shell: SERVICE_API_KEYS (required), MODEL_PROFILE, GEMINI_API_KEY, GEMINI_MODEL,
 # GEMINI_INPUT_PRICE_PER_1K, GEMINI_OUTPUT_PRICE_PER_1K, OLLAMA_HOST_FROM_CONTAINER, OLLAMA_MODEL,
 # RATE_LIMIT_REQUESTS, RATE_LIMIT_WINDOW_SECONDS, DAILY_TOKEN_BUDGET, CACHE_TTL_SECONDS, RETRIEVER, ALERT_ERROR_RATE,
-# ALERT_WINDOW_SECONDS, ALERT_MIN_REQUESTS, ALERT_BUDGET_FRACTION, FAULTS, FAKE_MODEL_FAILURE (see .env.example).
+# ALERT_WINDOW_SECONDS, ALERT_MIN_REQUESTS, ALERT_BUDGET_FRACTION, FAULTS, FAKE_MODEL_FAILURE, FALLBACK_CHAIN, GEMINI_LITE_MODEL,
+# GEMINI_LITE_INPUT_PRICE_PER_1K, GEMINI_LITE_OUTPUT_PRICE_PER_1K, FAKE_BACKUP_FAILURE (see .env.example).
 services:
   api:
     build: .
@@ -17,6 +18,11 @@ services:
       # USD per 1K tokens; unset = cost unknown (never guessed).
       GEMINI_INPUT_PRICE_PER_1K: ${GEMINI_INPUT_PRICE_PER_1K:-}
       GEMINI_OUTPUT_PRICE_PER_1K: ${GEMINI_OUTPUT_PRICE_PER_1K:-}
+      # Backup tier (Step 5): same key, cheaper model; its own prices (USD per 1K tokens), unset = cost unknown.
+      GEMINI_LITE_MODEL: ${GEMINI_LITE_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_LITE_INPUT_PRICE_PER_1K: ${GEMINI_LITE_INPUT_PRICE_PER_1K:-}
+      GEMINI_LITE_OUTPUT_PRICE_PER_1K: ${GEMINI_LITE_OUTPUT_PRICE_PER_1K:-}
+      FALLBACK_CHAIN: ${FALLBACK_CHAIN:-}          # empty = the profile default (gemini: gemini-lite,ollama); none = no fallback
       # Ollama runs on the host, not in compose; the container reaches it via host.docker.internal.
       OLLAMA_HOST: ${OLLAMA_HOST_FROM_CONTAINER:-http://host.docker.internal:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
@@ -33,6 +39,7 @@ services:
       ALERT_BUDGET_FRACTION: ${ALERT_BUDGET_FRACTION:-0.8}
       FAULTS: ${FAULTS:-}                          # tool faults for every request: tests and demos only
       FAKE_MODEL_FAILURE: ${FAKE_MODEL_FAILURE:-}  # MODEL_PROFILE=fake only: the model "provider" is down
+      FAKE_BACKUP_FAILURE: ${FAKE_BACKUP_FAILURE:-} # MODEL_PROFILE=fake only: the fake-backup tier is down too
     volumes:
       - logs:/app/logs
     # Hardening: non-root (the image sets USER app), no capabilities, no privilege gain.

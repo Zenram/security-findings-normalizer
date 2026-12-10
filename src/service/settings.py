@@ -3,7 +3,7 @@
 Env read here: SERVICE_API_KEYS, MODEL_PROFILE, REDIS_URL, RATE_LIMIT_REQUESTS, RATE_LIMIT_WINDOW_SECONDS,
 DAILY_TOKEN_BUDGET, CACHE_TTL_SECONDS, RETRIEVER, AGENT_MAX_SECONDS, LOG_DIR, ALERT_ERROR_RATE, ALERT_WINDOW_SECONDS,
 ALERT_MIN_REQUESTS, ALERT_BUDGET_FRACTION, FAULTS (tool faults, tests and demos only), FAKE_MODEL_FAILURE (fake profile only)
-(all optional except SERVICE_API_KEYS).
+FALLBACK_CHAIN, FAKE_BACKUP_FAILURE (fake profile only) (all optional except SERVICE_API_KEYS).
 
 Keys live in the environment only. `SERVICE_API_KEYS` is a comma separated list of `key:team:user`:
 
@@ -32,6 +32,11 @@ USER_RE = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")   # the user id later names a me
 PROFILE_GEMINI, PROFILE_OLLAMA, PROFILE_FAKE = "gemini", "ollama", "fake"
 PROFILES = (PROFILE_GEMINI, PROFILE_OLLAMA, PROFILE_FAKE)
 FAKE_FAILURES = ("timeout", "rate_limit", "unavailable")      # the ModelCallError kinds the fake model can raise
+# Fallback tiers, tried in this order when the primary model's PROVIDER fails (timeout, 5xx, 429); see failover.py.
+TIER_GEMINI_LITE, TIER_OLLAMA, TIER_FAKE_BACKUP = "gemini-lite", "ollama", "fake-backup"
+DEFAULT_CHAINS = {PROFILE_GEMINI: (TIER_GEMINI_LITE, TIER_OLLAMA), PROFILE_OLLAMA: (), PROFILE_FAKE: ()}
+ALLOWED_TIERS = {PROFILE_GEMINI: (TIER_GEMINI_LITE, TIER_OLLAMA), PROFILE_OLLAMA: (), PROFILE_FAKE: (TIER_FAKE_BACKUP,)}
+GEMINI_LITE_DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
 
 class SettingsError(ValueError):
@@ -78,6 +83,15 @@ def parse_api_keys(raw: str) -> dict[bytes, Principal]:
 OLLAMA_MAX_SECONDS = 300.0       # a local 8B model on CPU needs minutes per request (measured 2026-12-08: > 60 s)
 
 
+def _chain(raw: str | None) -> tuple[str, ...] | None:
+    """FALLBACK_CHAIN: unset = the profile default, `none` = no fallback, else tier names separated by commas."""
+    if raw is None or not raw.strip():
+        return None
+    if raw.strip().lower() == "none":
+        return ()
+    return tuple(p.strip().lower() for p in raw.split(",") if p.strip())
+
+
 def _num(name: str, default, cast):
     raw = os.environ.get(name)
     if raw in (None, ""):
@@ -105,6 +119,8 @@ class Settings:
     alert_budget_fraction: float = 0.8      # budget_near_limit: share of one key's daily token budget
     faults: str = ""                        # Part 3 tool faults for EVERY request (tests and demos only)
     fake_model_failure: str = ""            # fake profile only: every model call fails with this kind (timeout|rate_limit|unavailable)
+    fallback_chain: tuple[str, ...] | None = None   # None = the profile's default chain; () = no fallback
+    fake_backup_failure: str = ""           # fake profile only: the fake-backup tier fails too (an outage of every tier)
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -127,6 +143,8 @@ class Settings:
             alert_budget_fraction=_num("ALERT_BUDGET_FRACTION", 0.8, float),
             faults=(os.environ.get("FAULTS") or "").strip(),
             fake_model_failure=(os.environ.get("FAKE_MODEL_FAILURE") or "").strip().lower(),
+            fallback_chain=_chain(os.environ.get("FALLBACK_CHAIN")),
+            fake_backup_failure=(os.environ.get("FAKE_BACKUP_FAILURE") or "").strip().lower(),
         )
 
     def __post_init__(self) -> None:
@@ -147,6 +165,17 @@ class Settings:
             raise SettingsError(f"FAKE_MODEL_FAILURE={self.fake_model_failure!r}; expected one of {FAKE_FAILURES}")
         if self.fake_model_failure and self.model_profile != PROFILE_FAKE:
             raise SettingsError("FAKE_MODEL_FAILURE only works with MODEL_PROFILE=fake")
+        if self.fake_backup_failure and self.fake_backup_failure not in FAKE_FAILURES:
+            raise SettingsError(f"FAKE_BACKUP_FAILURE={self.fake_backup_failure!r}; expected one of {FAKE_FAILURES}")
+        if self.fake_backup_failure and self.model_profile != PROFILE_FAKE:
+            raise SettingsError("FAKE_BACKUP_FAILURE only works with MODEL_PROFILE=fake")
+        allowed = ALLOWED_TIERS[self.model_profile]
+        for tier in self.fallback_chain or ():
+            if tier not in allowed:
+                raise SettingsError(f"FALLBACK_CHAIN: {tier!r} is not allowed with MODEL_PROFILE={self.model_profile} "
+                                    f"(allowed: {', '.join(allowed) or 'none'})")
+        if len(set(self.fallback_chain or ())) != len(self.fallback_chain or ()):
+            raise SettingsError("FALLBACK_CHAIN: a tier appears twice")
 
     @property
     def use_retriever(self) -> bool:
@@ -154,7 +183,16 @@ class Settings:
 
     def agent_limits(self) -> Limits:
         """The Part 3 execution limits. Ollama gets a longer wall clock (unless AGENT_MAX_SECONDS is set)."""
+        return self.limits_for(TIER_OLLAMA if self.model_profile == PROFILE_OLLAMA else "primary")
+
+    def limits_for(self, tier: str) -> Limits:
+        """The limits of ONE attempt: every tier has its own clock, so time lost on a failed tier is not taken from the next."""
         limits = Limits.from_env()
-        if self.model_profile == PROFILE_OLLAMA and not os.environ.get("AGENT_MAX_SECONDS"):
+        if tier == TIER_OLLAMA and not os.environ.get("AGENT_MAX_SECONDS"):
             limits = replace(limits, max_seconds=OLLAMA_MAX_SECONDS)
         return limits
+
+    @property
+    def chain(self) -> tuple[str, ...]:
+        """The fallback tiers in use (after the primary)."""
+        return DEFAULT_CHAINS[self.model_profile] if self.fallback_chain is None else self.fallback_chain

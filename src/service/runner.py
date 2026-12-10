@@ -125,11 +125,16 @@ def stage_timings(trace: dict, cache_ms: float = 0.0) -> dict[str, float]:
 
     cache = key + Redis lookup (a miss); setup = building the session; model = summed model-call latency;
     retrieval = `search_corpus` calls (the query embedding runs inside it); tools = the other tool calls;
-    other = the rest of the agent loop (critic, guard, bridge hops between threads, JSON).
+    other = the rest of the agent loop (critic, guard, bridge hops between threads, JSON); failover = time spent on
+    tiers that failed before the one that answered (only after a switch).
     """
     model_ms = sum(s.get("latency", 0.0) for s in trace["steps"]) * 1000
     retrieval_ms = sum(c.get("ms", 0) for c in trace["tool_calls"] if c["name"] == "search_corpus")
     tools_ms = sum(c.get("ms", 0) for c in trace["tool_calls"] if c["name"] != "search_corpus")
-    other_ms = max(0.0, trace["seconds"] * 1000 - model_ms - retrieval_ms - tools_ms)
-    return {"cache": round(cache_ms, 1), "setup": trace.get("service_setup_ms", 0.0), "model": round(model_ms, 1),
-            "retrieval": round(retrieval_ms, 1), "tools": round(tools_ms, 1), "other": round(other_ms, 1)}
+    failover_ms = trace.get("failover_ms", 0.0)          # time spent on tiers that failed before the one that answered
+    other_ms = max(0.0, trace["seconds"] * 1000 - model_ms - retrieval_ms - tools_ms - failover_ms)
+    stages = {"cache": round(cache_ms, 1), "setup": trace.get("service_setup_ms", 0.0), "model": round(model_ms, 1),
+              "retrieval": round(retrieval_ms, 1), "tools": round(tools_ms, 1), "other": round(other_ms, 1)}
+    if "failover_ms" in trace:
+        stages["failover"] = failover_ms                  # only after a switch, so the usual stage set does not change
+    return stages

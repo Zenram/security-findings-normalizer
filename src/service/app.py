@@ -6,8 +6,9 @@ client, the read-only findings store, the (locked) retriever and the read-only m
 must not run on the event loop.
 
 Order of checks for /ask, /ask/stream and /jobs:  key (401) -> body (422) -> rate limit (429) -> daily budget (429)
--> input screen (PII masked, injection blocked) -> cache -> agent -> usage is added to the budget -> the answer is cached
-if it is clean. Only the MASKED question reaches the cache key, the model and the logs.
+-> input screen (PII masked, injection blocked) -> cache -> agent (re-run on the next model tier if the provider fails,
+failover.py) -> usage of every attempt is added to the budget -> the answer is cached if it is clean and came from the primary
+model. Only the MASKED question reaches the cache key, the model and the logs.
 
 Run:  uvicorn --factory src.service.app:create_app --host 0.0.0.0 --port 8000     (ONE worker: see README)
 """
@@ -35,14 +36,15 @@ from src.agent.runtime import DEFAULT_SYSTEM_VERSION, DEFAULT_TOOLS_VERSION
 from src.config import REPO_ROOT
 from src.mcp_server.store import FindingsStore
 from src.service import cache as answer_cache
-from src.service import injection, jobs, logsetup, ratelimit
+from src.service import failover, injection, jobs, logsetup, ratelimit
 from src.service.deps import get_model, get_principal
 from src.service.metrics import AlertConfig, Metrics, MetricsMiddleware
-from src.service.models import BridgeChatModel, build_client
+from src.service.models import BridgeChatModel, Tier, build_client, build_fallbacks
 from src.service.pii import install_log_masking
 from src.service.ratelimit import StoreUnavailable
 from src.service.runner import LockedRetriever, run_agent_sync, stage_timings
-from src.service.schemas import (AskRequest, AskResponse, GuardFlag, HealthResponse, JobCreated, JobStatus, ToolUse)
+from src.service.schemas import (AskRequest, AskResponse, FailedAttempt, FallbackInfo, GuardFlag, HealthResponse, JobCreated,
+                                 JobStatus, ToolUse)
 from src.service.screen import BLOCKED_STOP, GuardStats, Screened, screen_question
 from src.service.settings import Principal, Settings, SettingsError
 from src.service.trace import TraceWriter, rejection_record, trace_record
@@ -75,8 +77,9 @@ def _build_retriever(settings: Settings):
 
 
 def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str], object] | None = None,
-               model_client=None, retriever=None, memory: MemoryStore | None = None) -> FastAPI:
-    """The keyword arguments are test seams: fakeredis, a fake/slow model client, a fake retriever, a tmp memory."""
+               model_client=None, retriever=None, memory: MemoryStore | None = None,
+               fallback_tiers: list[Tier] | None = None) -> FastAPI:
+    """The keyword arguments are test seams: fakeredis, a fake/slow model client (and backup tiers), a fake retriever, a tmp memory."""
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -91,6 +94,7 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
         st.settings, st.limits = cfg, cfg.agent_limits()
         st.system_version, st.tools_version = DEFAULT_SYSTEM_VERSION, DEFAULT_TOOLS_VERSION
         st.model_client = model_client or build_client(cfg)
+        st.fallbacks = fallback_tiers if fallback_tiers is not None else build_fallbacks(cfg)   # tiers after the primary
         st.store = FindingsStore()                                   # read-only snapshot, shared
         st.memory = memory if memory is not None else MemoryStore(MEMORY_DIR)   # read-only over the API
         st.data_fingerprint = _data_fingerprint(st.store)
@@ -112,6 +116,8 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
         finally:
             await st.redis.aclose()
             await st.model_client.aclose()
+            for tier in st.fallbacks:
+                await tier.client.aclose()
             logsetup.remove_error_log(error_log)
 
     app = FastAPI(title="Security findings agent", version="0.1.0", lifespan=lifespan)
@@ -225,7 +231,11 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
         cache_ms = (time.perf_counter() - t0) * 1000
         if isinstance(model, BridgeChatModel) and emit:
             model.on_call = emit
-        trace = await asyncio.to_thread(run_agent_sync, state, principal, model, question, emit)
+        loop = asyncio.get_running_loop()
+        backups = [(BridgeChatModel(t.client, loop, cancelled=getattr(model, "cancelled", None), on_call=emit), t.limits)
+                   for t in state.fallbacks]
+        trace = await asyncio.to_thread(failover.run_with_failover, state, principal, model, backups, question, emit,
+                                        runner=run_agent_sync)
         resp = _to_response(trace_id, trace, cache_ms, scr)
         if resp.guard_flags:
             state.guard_stats.add("document_flagged", len(resp.guard_flags))
@@ -393,4 +403,13 @@ def _to_response(trace_id: str, trace: dict, cache_ms: float = 0.0, scr: Screene
         tools_used=[ToolUse(name=c["name"], status=c["status"]) for c in trace["tool_calls"]],
         stages_ms=stages, pii_masked=dict(scr.pii) if scr is not None else {},
         guard_flags=[GuardFlag(**f) for f in trace.get("guard_flags", [])],
+        fallback=_fallback_info(trace),
     )
+
+
+def _fallback_info(trace: dict) -> FallbackInfo | None:
+    fb = trace.get("fallback")
+    if not fb:
+        return None
+    return FallbackInfo(notice=failover.notice_text(fb["failed"], fb["answered_by"]), answered_by=fb["answered_by"],
+                        failed=[FailedAttempt(**f) for f in fb["failed"]])

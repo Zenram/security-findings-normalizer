@@ -32,6 +32,18 @@ class GuardFlag(BaseModel):
     rules: list[str]                    # names of the detector rules that matched (never the matched text)
 
 
+class FailedAttempt(BaseModel):
+    model: str
+    reason: str                         # timeout | unavailable | rate_limit: why the provider of this model counted as down
+
+
+class FallbackInfo(BaseModel):
+    """Present only when the primary model failed and the request was re-run on a backup tier (or every tier failed)."""
+    notice: str                         # one sentence for the caller: what failed and who answered instead
+    failed: list[FailedAttempt]
+    answered_by: str | None             # the backup model that produced the answer; None = every tier failed (that is a 503)
+
+
 class AskResponse(BaseModel):
     trace_id: str
     answer: str | None                  # None when the run stopped on a limit (see `stop`)
@@ -50,6 +62,7 @@ class AskResponse(BaseModel):
     stages_ms: dict[str, float] | None = None   # server time per stage (guard, cache, setup, model, retrieval, tools, other)
     pii_masked: dict[str, int] = Field(default_factory=dict)   # kind -> how many values of the QUESTION were masked
     guard_flags: list[GuardFlag] = Field(default_factory=list)
+    fallback: FallbackInfo | None = None        # set when a backup model answered; such an answer is never cached
 
 
 class JobCreated(BaseModel):

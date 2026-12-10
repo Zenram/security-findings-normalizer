@@ -1,6 +1,7 @@
 """Model clients for the service (hm4_plan D2).
 
-Env used here: FAKE_MODEL_FAILURE (via settings), GEMINI_API_KEY, GEMINI_MODEL, GEMINI_INPUT_PRICE_PER_1K, GEMINI_OUTPUT_PRICE_PER_1K, OLLAMA_HOST, OLLAMA_MODEL.
+Env used here: FAKE_MODEL_FAILURE, FALLBACK_CHAIN, FAKE_BACKUP_FAILURE (via settings), GEMINI_API_KEY, GEMINI_MODEL, GEMINI_INPUT_PRICE_PER_1K,
+GEMINI_OUTPUT_PRICE_PER_1K, GEMINI_LITE_MODEL, GEMINI_LITE_INPUT_PRICE_PER_1K, GEMINI_LITE_OUTPUT_PRICE_PER_1K, OLLAMA_HOST, OLLAMA_MODEL.
 
 The Part 3 agent loop is synchronous and stays unchanged (it produced the Part 3 numbers). Its model call goes
 through `BridgeChatModel`, a plain sync `ChatModel` that hands each call to an ASYNC client living on the main
@@ -20,11 +21,14 @@ import asyncio
 import concurrent.futures
 import threading
 import time
+from dataclasses import dataclass
 from typing import Callable
 
 import src.config as cfg
+from src.agent.config import Limits
 from src.agent.llm import GEMINI_BASE_URL, ChatModel, ModelCallError, Reply, ToolCall, _float_env, _token_usage
-from src.service.settings import PROFILE_FAKE, PROFILE_GEMINI, PROFILE_OLLAMA, Settings, SettingsError
+from src.service.settings import (GEMINI_LITE_DEFAULT_MODEL, PROFILE_FAKE, PROFILE_GEMINI, PROFILE_OLLAMA, TIER_FAKE_BACKUP,
+                                  TIER_GEMINI_LITE, TIER_OLLAMA, Settings, SettingsError)
 
 DEFAULT_MAX_OUTPUT_TOKENS = 4096        # same cap and reason as src.agent.llm (hidden reasoning is spent from it)
 BRIDGE_GRACE_SECONDS = 5.0              # extra time the bridge waits beyond the call's own timeout
@@ -86,6 +90,7 @@ class FakeAsyncClient:
     """Deterministic offline model (MODEL_PROFILE=fake) that proves wiring only; `delay` simulates the network wait."""
 
     name = "fake:service-smoke"
+    text = "[fake model] The service is wired correctly; this is not a real answer."
     price_in_per_1k = 0.0
     price_out_per_1k = 0.0
     default_timeout = 60.0
@@ -103,11 +108,17 @@ class FakeAsyncClient:
             await asyncio.sleep(self.delay)
         if self.fail:
             raise ModelCallError(self.fail, "injected failure (FAKE_MODEL_FAILURE)")
-        return Reply(content="[fake model] The service is wired correctly; this is not a real answer.",
-                     tokens_in=10, tokens_out=10, latency=self.delay, finish_reason="stop")
+        return Reply(content=self.text, tokens_in=10, tokens_out=10, latency=self.delay, finish_reason="stop")
 
     async def aclose(self) -> None:
         return None
+
+
+class FakeBackupClient(FakeAsyncClient):
+    """The fake profile's backup tier (FALLBACK_CHAIN=fake-backup): another name and text so a switch is visible."""
+
+    name = "fake:backup"
+    text = "[fake backup model] The fallback tier answered; this is not a real answer."
 
 
 class BridgeChatModel(ChatModel):
@@ -145,6 +156,40 @@ class BridgeChatModel(ChatModel):
             self.on_call({"stage": "model", "status": "end", "ms": round((time.perf_counter() - t0) * 1000),
                           "tool_calls": len(reply.tool_calls)})
         return reply
+
+
+@dataclass(frozen=True)
+class Tier:
+    """One fallback tier: its async client and ITS OWN execution limits (own wall clock; see Settings.limits_for)."""
+    name: str
+    client: object
+    limits: Limits
+
+
+def build_fallbacks(settings: Settings) -> list[Tier]:
+    """The fallback tiers of the configured chain, in order; clients are created once in `lifespan`."""
+    import os
+    tiers: list[Tier] = []
+    for name in settings.chain:
+        if name == TIER_GEMINI_LITE:
+            key = os.environ.get("GEMINI_API_KEY") or cfg.GEMINI_API_KEY
+            if not key:
+                raise SettingsError("FALLBACK_CHAIN=gemini-lite needs GEMINI_API_KEY (put it in .env or the environment)")
+            model = os.environ.get("GEMINI_LITE_MODEL") or GEMINI_LITE_DEFAULT_MODEL
+            client = AsyncOpenAICompatClient(
+                model, GEMINI_BASE_URL, key, name=f"gemini:{model}",
+                price_in_per_1k=_float_env("GEMINI_LITE_INPUT_PRICE_PER_1K"),
+                price_out_per_1k=_float_env("GEMINI_LITE_OUTPUT_PRICE_PER_1K"))
+        elif name == TIER_OLLAMA:
+            client = AsyncOpenAICompatClient(
+                cfg.OLLAMA_MODEL, cfg.OLLAMA_HOST.rstrip("/") + "/v1", "ollama", name=f"ollama:{cfg.OLLAMA_MODEL}",
+                price_in_per_1k=0.0, price_out_per_1k=0.0, default_timeout=300.0)
+        elif name == TIER_FAKE_BACKUP:
+            client = FakeBackupClient(fail=settings.fake_backup_failure)
+        else:
+            raise SettingsError(f"unknown fallback tier {name!r}")
+        tiers.append(Tier(name=name, client=client, limits=settings.limits_for(name)))
+    return tiers
 
 
 def build_client(settings: Settings):
