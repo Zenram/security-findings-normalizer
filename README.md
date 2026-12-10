@@ -20,6 +20,7 @@ An applied-AI capstone over a real security corpus. Parts 1-3 are complete and P
 - **Part 1 (Extraction):** see **[QUICKSTART_PART1.md](QUICKSTART_PART1.md)**
 - **Part 2 (RAG):** see **[QUICKSTART_PART2.md](QUICKSTART_PART2.md)**
 - **Part 3 (Agent + MCP server, including how to use the MCP server from any MCP client):** see **[QUICKSTART_PART3.md](QUICKSTART_PART3.md)**
+- **Part 4 (Service: start with Docker, try the endpoints, find the logs, see the alerts and the failover, run the checks):** see **[QUICKSTART_PART4.md](QUICKSTART_PART4.md)**
 
 Reports with the measured results, error analysis, and conclusions:
 **[REPORT_PART1.md](REPORT_PART1.md)** · **[REPORT_PART2.md](REPORT_PART2.md)** · **[REPORT_PART3.md](REPORT_PART3.md)** · **[REPORT_PART4.md](REPORT_PART4.md)**
@@ -251,6 +252,8 @@ Measured results (cost, latency, guard evals, alert runs, failover runs): **[REP
 
 ### Run (one command)
 
+A step-by-step guide (endpoints, logs, alerts, failover demos, checks, troubleshooting): **[QUICKSTART_PART4.md](QUICKSTART_PART4.md)**.
+
 ```bash
 cp .env.example .env            # set SERVICE_API_KEYS=<16+ random chars>:security:anna ; GEMINI_API_KEY only for MODEL_PROFILE=gemini
 MODEL_PROFILE=fake docker compose up --build      # no model key, no cost: proves the wiring; use gemini or ollama for real answers
@@ -448,7 +451,7 @@ scripts/       fetch_corpus.py, feedback_demo.py, make_report_part3.py, make_rep
 Makefile       One-command entry points (make test, evals-ci, agent, agent-chat, mcp-server, agent-report, ...)
 AGENTS.md / REFLECTION.md   rules for coding agents / how the coding agent was used and checked
 REPORT_PART1.md / REPORT_PART2.md   measured results per part
-QUICKSTART_PART1.md / _PART2.md / _PART3.md   how to run each part
+QUICKSTART_PART1.md / _PART2.md / _PART3.md / _PART4.md   how to run each part
 REPORT_PART3.md   generated agent report (scripts/make_report_part3.py)
 REPORT_PART4.md   generated service report: cost and latency, guardrails, observability (scripts/make_report_part4.py)
 Dockerfile / compose.yaml   Part 4: the API + Redis, one command
