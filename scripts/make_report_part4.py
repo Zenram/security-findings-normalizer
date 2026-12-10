@@ -2,9 +2,15 @@
 
 Env read: none.
 
-    python3 scripts/make_report_part4.py --bench gemini_1,ollama_1 --main-bench gemini_1 --gate gate_n1 \\
-        --guard-offline guard_offline --guard-live guard_live --guard-recheck guard_i01_i02 --obs healthy,outage,limits,ollama_healthy,ollama_outage --rerun gemini_1,gemini_2 \
-        --failover failover_switch,failover_exhausted,failover_ollama
+    python3 scripts/make_report_part4.py --bench gemini_1,gemini_2,ollama_small --main-bench gemini_1 --gate gate_n3 \\
+        --guard-offline guard_offline --guard-live guard_live --guard-recheck guard_i01_i02 \\
+        --obs healthy,outage,limits,ollama_healthy,ollama_outage --rerun gemini_1,gemini_2 \\
+        --failover failover_switch,failover_exhausted,failover_ollama \\
+        --backup-quality gate_n3,lite_gate_n1,ollama_gate_n1 --failover-live failover_live
+
+Options: --bench / --main-bench: benchmark folders in bench/results/ (the second one feeds the before/after table); --gate: an evals/api/results/<tag> gate run (Step 2);
+--guard-*: folders in evals/api/results/ (Step 3); --obs / --rerun: folders in results/observability/ and the two benchmarks of the re-run table (Step 4);
+--failover: folders results/observability/failover_* (Step 5); --backup-quality: gate runs compared in the Step 5 quality table; --failover-live: the paid flash-lite check.
 
 Every number comes from `bench/results/<tag>/tables.json`, `evals/api/results/<tag>/summary.json` (+ `rows.json` for the guard set) and
 `evals/api/results/guard_corpus_scan.json`. A result that does not
