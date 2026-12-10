@@ -1,0 +1,100 @@
+{
+  "mode": "LIVE gemini-3.5-flash-lite behind an unreachable primary",
+  "question": "Which findings do we have for CVE-2022-0847? Answer in two sentences and cite the finding id.",
+  "git_head": "4ffd2e1",
+  "rows": [
+    {
+      "request": 1,
+      "status": 200,
+      "stop": "answered",
+      "model": "gemini:gemini-3.5-flash-lite",
+      "cache": "miss",
+      "answer": "The organisation has one finding associated with CVE-2022-0847, titled \"Potentially vulnerable shared host kernel (CVE-2022-0847)\" [linpeas__linpeas_alpine_3.20_sanitized:2]. This finding is tracked under the DevOps team with unknown severity and status.",
+      "tokens_in": 6288,
+      "tokens_out": 105,
+      "usd": 0.002149,
+      "seconds": 1.229,
+      "steps": 2,
+      "tools_used": [
+        {
+          "name": "find_by_cve",
+          "status": "ok"
+        }
+      ],
+      "stages_ms": {
+        "guard": 0.04,
+        "cache": 0.1,
+        "setup": 1.2,
+        "model": 1178.0,
+        "retrieval": 0.0,
+        "tools": 1.0,
+        "other": 0.0,
+        "failover": 50.0
+      },
+      "fallback": {
+        "notice": "Degraded mode: gemini:gemini-3.5-flash (unavailable) failed. This answer comes from the backup model gemini:gemini-3.5-flash-lite, which can be slower or less accurate than the primary model. It is not cached.",
+        "failed": [
+          {
+            "model": "gemini:gemini-3.5-flash",
+            "reason": "unavailable"
+          }
+        ],
+        "answered_by": "gemini:gemini-3.5-flash-lite"
+      }
+    },
+    {
+      "request": 2,
+      "status": 200,
+      "stop": "answered",
+      "model": "gemini:gemini-3.5-flash-lite",
+      "cache": "miss",
+      "answer": "The organisation has one finding associated with CVE-2022-0847, titled \"Potentially vulnerable shared host kernel (CVE-2022-0847)\" [linpeas__linpeas_alpine_3.20_sanitized:2]. This finding is categorized under kernel_vulnerabilities and is currently assigned to the DevOps team.",
+      "tokens_in": 6288,
+      "tokens_out": 110,
+      "usd": 0.002162,
+      "seconds": 1.061,
+      "steps": 2,
+      "tools_used": [
+        {
+          "name": "find_by_cve",
+          "status": "ok"
+        }
+      ],
+      "stages_ms": {
+        "guard": 0.08,
+        "cache": 0.2,
+        "setup": 1.4,
+        "model": 1056.0,
+        "retrieval": 0.0,
+        "tools": 1.0,
+        "other": 1.0,
+        "failover": 3.0
+      },
+      "fallback": {
+        "notice": "Degraded mode: gemini:gemini-3.5-flash (unavailable) failed. This answer comes from the backup model gemini:gemini-3.5-flash-lite, which can be slower or less accurate than the primary model. It is not cached.",
+        "failed": [
+          {
+            "model": "gemini:gemini-3.5-flash",
+            "reason": "unavailable"
+          }
+        ],
+        "answered_by": "gemini:gemini-3.5-flash-lite"
+      }
+    }
+  ],
+  "metrics_errors_fallback": {
+    "primary_failures": 2,
+    "answered_by": {
+      "gemini:gemini-3.5-flash-lite": 2
+    },
+    "exhausted": 0
+  },
+  "total_usd": 0.004311,
+  "checks": {
+    "both_answered": true,
+    "both_from_the_backup": true,
+    "second_is_not_a_cache_hit": true,
+    "metrics_count_two_primary_failures": true
+  },
+  "passed": true
+}

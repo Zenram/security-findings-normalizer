@@ -369,3 +369,8 @@ def test_the_fake_profile_chain_is_built_from_settings_and_works_end_to_end():
         assert ask(c).status_code == 503
 
 
+def test_the_live_check_script_passes_offline_with_fake_clients():
+    from evals.api.run_failover_live import run
+
+    out = run(offline=True, max_usd=0.05)
+    assert out["passed"] and out["total_usd"] == 0.0 and [r["model"] for r in out["rows"]] == ["fake:backup", "fake:backup"]

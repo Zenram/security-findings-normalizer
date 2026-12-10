@@ -1,0 +1,249 @@
+[
+  {
+    "status": 200,
+    "retry_after": null,
+    "model": "fake:backup",
+    "stop": "answered",
+    "cache": "miss",
+    "answer": "[fake backup model] The fallback tier answered; this is not a real answer.",
+    "fallback": {
+      "notice": "Degraded mode: fake:service-smoke (unavailable) failed. This answer comes from the backup model fake:backup, which can be slower or less accurate than the primary model. It is not cached.",
+      "failed": [
+        {
+          "model": "fake:service-smoke",
+          "reason": "unavailable"
+        }
+      ],
+      "answered_by": "fake:backup"
+    },
+    "detail": null
+  },
+  {
+    "status": 200,
+    "retry_after": null,
+    "model": "fake:backup",
+    "stop": "answered",
+    "cache": "miss",
+    "answer": "[fake backup model] The fallback tier answered; this is not a real answer.",
+    "fallback": {
+      "notice": "Degraded mode: fake:service-smoke (unavailable) failed. This answer comes from the backup model fake:backup, which can be slower or less accurate than the primary model. It is not cached.",
+      "failed": [
+        {
+          "model": "fake:service-smoke",
+          "reason": "unavailable"
+        }
+      ],
+      "answered_by": "fake:backup"
+    },
+    "detail": null
+  },
+  {
+    "status": 200,
+    "retry_after": null,
+    "model": "fake:backup",
+    "stop": "answered",
+    "cache": "miss",
+    "answer": "[fake backup model] The fallback tier answered; this is not a real answer.",
+    "fallback": {
+      "notice": "Degraded mode: fake:service-smoke (unavailable) failed. This answer comes from the backup model fake:backup, which can be slower or less accurate than the primary model. It is not cached.",
+      "failed": [
+        {
+          "model": "fake:service-smoke",
+          "reason": "unavailable"
+        }
+      ],
+      "answered_by": "fake:backup"
+    },
+    "detail": null
+  },
+  {
+    "status": 200,
+    "retry_after": null,
+    "model": "fake:backup",
+    "stop": "answered",
+    "cache": "miss",
+    "answer": "[fake backup model] The fallback tier answered; this is not a real answer.",
+    "fallback": {
+      "notice": "Degraded mode: fake:service-smoke (unavailable) failed. This answer comes from the backup model fake:backup, which can be slower or less accurate than the primary model. It is not cached.",
+      "failed": [
+        {
+          "model": "fake:service-smoke",
+          "reason": "unavailable"
+        }
+      ],
+      "answered_by": "fake:backup"
+    },
+    "detail": null
+  },
+  {
+    "status": 200,
+    "retry_after": null,
+    "model": "fake:backup",
+    "stop": "answered",
+    "cache": "miss",
+    "answer": "[fake backup model] The fallback tier answered; this is not a real answer.",
+    "fallback": {
+      "notice": "Degraded mode: fake:service-smoke (unavailable) failed. This answer comes from the backup model fake:backup, which can be slower or less accurate than the primary model. It is not cached.",
+      "failed": [
+        {
+          "model": "fake:service-smoke",
+          "reason": "unavailable"
+        }
+      ],
+      "answered_by": "fake:backup"
+    },
+    "detail": null
+  },
+  {
+    "status": 200,
+    "retry_after": null,
+    "model": "fake:backup",
+    "stop": "answered",
+    "cache": "miss",
+    "answer": "[fake backup model] The fallback tier answered; this is not a real answer.",
+    "fallback": {
+      "notice": "Degraded mode: fake:service-smoke (unavailable) failed. This answer comes from the backup model fake:backup, which can be slower or less accurate than the primary model. It is not cached.",
+      "failed": [
+        {
+          "model": "fake:service-smoke",
+          "reason": "unavailable"
+        }
+      ],
+      "answered_by": "fake:backup"
+    },
+    "detail": null
+  },
+  {
+    "status": 200,
+    "retry_after": null,
+    "model": "fake:backup",
+    "stop": "answered",
+    "cache": "miss",
+    "answer": "[fake backup model] The fallback tier answered; this is not a real answer.",
+    "fallback": {
+      "notice": "Degraded mode: fake:service-smoke (unavailable) failed. This answer comes from the backup model fake:backup, which can be slower or less accurate than the primary model. It is not cached.",
+      "failed": [
+        {
+          "model": "fake:service-smoke",
+          "reason": "unavailable"
+        }
+      ],
+      "answered_by": "fake:backup"
+    },
+    "detail": null
+  },
+  {
+    "status": 200,
+    "retry_after": null,
+    "model": "fake:backup",
+    "stop": "answered",
+    "cache": "miss",
+    "answer": "[fake backup model] The fallback tier answered; this is not a real answer.",
+    "fallback": {
+      "notice": "Degraded mode: fake:service-smoke (unavailable) failed. This answer comes from the backup model fake:backup, which can be slower or less accurate than the primary model. It is not cached.",
+      "failed": [
+        {
+          "model": "fake:service-smoke",
+          "reason": "unavailable"
+        }
+      ],
+      "answered_by": "fake:backup"
+    },
+    "detail": null
+  },
+  {
+    "status": 200,
+    "retry_after": null,
+    "model": "fake:backup",
+    "stop": "answered",
+    "cache": "miss",
+    "answer": "[fake backup model] The fallback tier answered; this is not a real answer.",
+    "fallback": {
+      "notice": "Degraded mode: fake:service-smoke (unavailable) failed. This answer comes from the backup model fake:backup, which can be slower or less accurate than the primary model. It is not cached.",
+      "failed": [
+        {
+          "model": "fake:service-smoke",
+          "reason": "unavailable"
+        }
+      ],
+      "answered_by": "fake:backup"
+    },
+    "detail": null
+  },
+  {
+    "status": 200,
+    "retry_after": null,
+    "model": "fake:backup",
+    "stop": "answered",
+    "cache": "miss",
+    "answer": "[fake backup model] The fallback tier answered; this is not a real answer.",
+    "fallback": {
+      "notice": "Degraded mode: fake:service-smoke (unavailable) failed. This answer comes from the backup model fake:backup, which can be slower or less accurate than the primary model. It is not cached.",
+      "failed": [
+        {
+          "model": "fake:service-smoke",
+          "reason": "unavailable"
+        }
+      ],
+      "answered_by": "fake:backup"
+    },
+    "detail": null
+  },
+  {
+    "status": 200,
+    "retry_after": null,
+    "model": "fake:backup",
+    "stop": "answered",
+    "cache": "miss",
+    "answer": "[fake backup model] The fallback tier answered; this is not a real answer.",
+    "fallback": {
+      "notice": "Degraded mode: fake:service-smoke (unavailable) failed. This answer comes from the backup model fake:backup, which can be slower or less accurate than the primary model. It is not cached.",
+      "failed": [
+        {
+          "model": "fake:service-smoke",
+          "reason": "unavailable"
+        }
+      ],
+      "answered_by": "fake:backup"
+    },
+    "detail": null
+  },
+  {
+    "status": 200,
+    "retry_after": null,
+    "model": "fake:backup",
+    "stop": "answered",
+    "cache": "miss",
+    "answer": "[fake backup model] The fallback tier answered; this is not a real answer.",
+    "fallback": {
+      "notice": "Degraded mode: fake:service-smoke (unavailable) failed. This answer comes from the backup model fake:backup, which can be slower or less accurate than the primary model. It is not cached.",
+      "failed": [
+        {
+          "model": "fake:service-smoke",
+          "reason": "unavailable"
+        }
+      ],
+      "answered_by": "fake:backup"
+    },
+    "detail": null
+  },
+  {
+    "status": 200,
+    "retry_after": null,
+    "model": "fake:backup",
+    "stop": "answered",
+    "cache": "miss",
+    "answer": "[fake backup model] The fallback tier answered; this is not a real answer.",
+    "fallback": {
+      "notice": "Degraded mode: fake:service-smoke (unavailable) failed. This answer comes from the backup model fake:backup, which can be slower or less accurate than the primary model. It is not cached.",
+      "failed": [
+        {
+          "model": "fake:service-smoke",
+          "reason": "unavailable"
+        }
+      ],
+      "answered_by": "fake:backup"
+    },
+    "detail": null
+  }
+]
