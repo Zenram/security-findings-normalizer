@@ -1,12 +1,12 @@
 # Quickstart — Part 4 (the service: API, cache, guards, logs, failover)
 
 How to start the service with Docker, try every endpoint, see the logs and metrics, show the alerts and the failover, and run the checks of this part.
-Why it is built this way: the "Part 4 — Service" section of `README.md`. Measured results: `REPORT_PART4.md`.
+Why it is built this way: the "Part 4 — Service" section of `README.md`. Measured results: `REPORT_PART4.md`. Where each file and check lives: `src/README.md`, `tests/README.md`, `evals/README.md`, `bench/README.md`.
 
 ## What you need
 
 - Docker with Compose. The first `docker compose up --build` takes about 2.5 minutes and needs the network once (it builds the retrieval index and downloads the embedding model into the image); later builds take seconds.
-- No model key and no cost for everything in sections 1-5 (`MODEL_PROFILE=fake` answers with a fixed text: it proves the wiring, not the quality).
+- No model key and no cost for everything in sections 1-4 (`MODEL_PROFILE=fake` answers with a fixed text: it proves the wiring, not the quality). Section 5 (real models) needs a Gemini key (paid) or a local Ollama.
 - Python only for the tests and the checks in section 7 (setup: `README.md`, "Setup (shared)").
 
 ## 1. Start (one command)
@@ -52,7 +52,7 @@ Without Docker they are in `./logs/` (set `LOG_DIR` to move them). Saved example
 
 ## 4. Show the alerts and the failover (free)
 
-Start each run on an empty log volume (`docker compose down -v` first) and send at least 10 different questions (a repeated question is a cache hit and does not count):
+Start each run on an empty log volume (`docker compose down -v` first) and send at least 10 different questions (a repeated question is a cache hit and does not count). The `send` helper below uses `H` and `J` from section 2, so run it in the same shell:
 
 ```bash
 send() { for i in $(seq 12); do curl -s -o /dev/null -w "%{http_code} " -X POST localhost:8000/ask -H "$H" -H "$J" -d "{\"question\":\"demo question $i\"}"; done; echo; }
@@ -100,7 +100,7 @@ docker compose down -v     # stop and delete the logs and the Redis state (cache
 | `python3 -m evals.api.run_guard --model gemini --tag my_live` | the same guard set with the real model | key, about $0.2 |
 | `python3 -m evals.api.run_gate --model gemini --repeat 3 --tag my_gate` | the Part 3 task suite through the API path (28 of 35 tasks) | key, about $1.8 |
 | `python3 -m evals.api.run_failover_live --tag my_live_failover` | the real `flash-lite` answers behind an unreachable primary (2 requests) | key, about $0.005 |
-| `python3 -m bench.run_bench --tag mytry --passes 3`, then `python3 -m bench.report mytry` | the benchmark: latency, stages, cost per 1000 requests. Start the stack first with `RATE_LIMIT_REQUESTS=1000 DAILY_TOKEN_BUDGET=50000000 FALLBACK_CHAIN=none` (so a provider failure cannot silently switch models) and export `BENCH_API_KEY`; the steps are at the top of `bench/run_bench.py` | key, about $2 |
+| `python3 -m bench.run_bench --tag mytry --passes 3`, then `python3 -m bench.report mytry` | the benchmark: latency, stages, cost per 1000 requests. Start the stack first with `RATE_LIMIT_REQUESTS=1000 DAILY_TOKEN_BUDGET=50000000 FALLBACK_CHAIN=none` (so a provider failure cannot silently switch models) and export `BENCH_API_KEY`; the steps are in `bench/README.md` | key, about $2 |
 | `python3 scripts/make_report_part4.py ...` | regenerates `REPORT_PART4.md` from the saved result folders (the arguments are in the header of the script) | none |
 
 Ask before any paid run, and keep the result folder.
