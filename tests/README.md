@@ -35,7 +35,7 @@ question reached. Use both.
 | Rebuild `REPORT_PART4.md` from saved results | `python3 scripts/make_report_part4.py --bench ... --guard-offline ...` (the full command is in the script's docstring) | free | `REPORT_PART4.md` |
 
 Rule of thumb: run pytest after every change; run the free evals when you touch guardrails or the agent path; ask before any paid run
-(the cap and what was spent are in the handoff), run it once on frozen code, and keep the result folder.
+(agree a cap first and log every paid run with its cost), run it once on frozen code, and keep the result folder.
 
 **What CI runs by itself** (`.github/workflows/`): `ci.yml` on every push and PR: the offline tests on a clean checkout and a Docker
 Compose smoke check (stack up, `/health`, one `/ask` with the fake model, down). `agent-evals.yml` on a PR that touches the agent

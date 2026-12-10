@@ -1,4 +1,4 @@
-"""HW4 step 1: the async model client, the thread bridge (hm4_plan D2) and provider errors mapped to 503."""
+"""HW4 step 1: the async model client, the thread bridge and provider errors mapped to 503."""
 
 from __future__ import annotations
 

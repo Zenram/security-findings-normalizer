@@ -1,6 +1,6 @@
 """Runs ONE request through the unchanged Part 3 agent, in a worker thread (never on the event loop).
 
-Over the API (hm4_plan D5): the toolbox has only the read tools plus `create_ticket_draft`, and the guard has NO
+Over the API: the toolbox has only the read tools plus `create_ticket_draft`, and the guard has NO
 confirmation channel, so a ticket request comes back as a pending action and nothing is written. `remember` is not
 offered (memory writes are off); memory is read-only here.
 """

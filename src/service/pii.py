@@ -1,4 +1,4 @@
-"""PII masking (hm4_plan D9, hw4 Step 3). Env used here: none.
+"""PII masking (HW4 Step 3). Env used here: none.
 
 Masked: e-mail, Ukrainian phone (+380 / 380 / 0XX, any spacing, dashes, parentheses), ІПН (10 digits, checksum checked),
 payment card (13-19 digits, Luhn checked). NOT masked on purpose: CVE ids, hostnames, IPs, finding ids (they are the content

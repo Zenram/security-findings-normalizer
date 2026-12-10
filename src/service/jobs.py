@@ -1,4 +1,4 @@
-"""Background jobs (hm4_plan D1): `POST /jobs` -> 202 + job_id, `GET /jobs/{id}` -> status.
+"""Background jobs: `POST /jobs` -> 202 + job_id, `GET /jobs/{id}` -> status.
 
 Why `BackgroundTasks` and not a queue with a worker (decision for the README): one process, one job type, and one
 more compose service (broker + worker) was not worth it for this course part. The price is stated openly: a job
