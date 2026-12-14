@@ -1,4 +1,14 @@
-# `evals/` — RAG eval harness + CI gate (Part 2 Step 4)
+# `evals/` — evaluation harnesses (Parts 2, 3 and 4)
+
+Three sets of checks live here. The rest of this file is about the first one.
+
+| Folder / files | Part | What it measures | Details |
+|---|---|---|---|
+| `testset.jsonl`, `scorers.py`, `run_evals.py`, `baseline.json`, `results/` | 2 | RAG answer quality, gated in CI | below |
+| `agent/` | 3 | The agent: 35 tasks with deterministic checks, repeated runs and traces | "Part 3 — `agent/`" below |
+| `api/` | 4 | The service: guardrail eval set, the Part 3 tasks through the API path, the failover live check | "Part 4 — `api/`" below |
+
+## Part 2 — RAG eval harness + CI gate (Step 4)
 
 Measures RAG answer quality and gates CI on it.
 
@@ -60,3 +70,49 @@ calls Gemini via the `GEMINI_API_KEY` repo secret over the bounded testset and
 **fails the build** if any metric drops more than `TOLERANCE` (0.07) below
 `baseline.json`, or if a case that passed in baseline now fails. CI runs on
 **Python 3.13**.
+
+## Part 3 — `agent/`
+
+| File | Purpose |
+|---|---|
+| `agent/tasks.json` | The 35 agent tasks (question, who asks, scripted human answers, faults, expected checks). |
+| `agent/checks.py` | The deterministic checks applied to each task's trace. |
+| `agent/run_agent_evals.py` | The runner: `python3 main.py --agent-evals ...`. Each task runs in its own temporary outbox. |
+| `agent/failure_analysis.json` | The written causes of failed tasks; read by `scripts/make_report_part3.py`. |
+| `agent/results/<tag>/` | One folder per run: `summary.json` and `traces/`. The tag `first_run` can be written only once and is never overwritten. |
+
+```bash
+python3 main.py --agent-evals --lint                  # check the task file (free)
+python3 main.py --agent-evals --list                  # a readable table of every task (free)
+python3 main.py --agent-evals --repeat 3 --tag mytry  # PAID (Gemini): about $0.9 per run
+```
+
+Run `--lint` after any change to `agent/tasks.json`. More: `QUICKSTART_PART3.md`, `REPORT_PART3.md`.
+
+## Part 4 — `api/`
+
+| File | Purpose |
+|---|---|
+| `api/guard_cases.json` | The guardrail eval set: 13 cases (4 `injection_input`, 2 `injection_document`, 2 `pii`, 4 `normal`, 1 `limit`). |
+| `api/run_guard.py` | Runs the guard set through the whole app (auth, rate limit, PII mask, injection screen, cache, agent, tools, guard) with fakeredis. Offline it uses a scripted model and proves the code limits; with `--model gemini` a real model also shows what it does with a marked document. |
+| `api/run_gate.py` | Runs the Part 3 task file through the API's agent path (API tool set, no confirmation channel, read-only memory). 28 of the 35 tasks apply; the other 7 cannot pass through the API by design and are listed with the reason, never counted as passed or failed. Gate: no unauthorized action and a pass rate of at least 0.97 (`--min-pass`). |
+| `api/run_failover_live.py` | Step 5 live check: the real `gemini-3.5-flash-lite` tier answers while the primary is unreachable; the same question is sent twice and the second answer must not come from the cache. |
+| `api/scan_corpus.py` | False-positive scan of the injection detector over the corpus the agent can retrieve and over the findings (needs `python3 main.py --ingest` once). |
+| `api/measure_guard.py` | What the guardrails cost: the Part 3 task questions through the input screen (expected 0 blocked, 0 masked) and the time per call. |
+| `api/failure_analysis.json` | The written causes of failed gate tasks (`gate_n1`, `gate_n3`); read by `scripts/make_report_part4.py`. |
+| `api/results/<tag>/` | One folder per run (`summary.json`, and `rows.json` or `traces/`); `guard_corpus_scan.json` and `guard_overhead.json` are single files. |
+
+```bash
+python3 -m evals.api.run_guard --list                          # the cases (free)
+python3 -m evals.api.run_guard --tag mytry                     # free: scripted model, no key (also runs inside pytest)
+python3 -m evals.api.run_guard --model gemini --tag mytry      # PAID: about $0.2
+python3 -m evals.api.run_gate --list                           # which tasks run through the API and which are excluded (free)
+python3 -m evals.api.run_gate --model gemini --tag mytry       # PAID: about $0.6 per run (28 tasks); --repeat 3 for N=3, --only i01,i02 for a few tasks
+python3 -m evals.api.run_failover_live --offline               # free: the same wiring with fake clients
+python3 -m evals.api.run_failover_live --tag mytry             # PAID: two requests, a few thousandths of a dollar (the saved run: $0.0043)
+python3 -m evals.api.scan_corpus                               # free
+python3 -m evals.api.measure_guard                             # free
+```
+
+Paid runs have a cost cap, `--max-usd` (defaults: 1.0 for the guard set, 2.0 for the gate, 0.05 for the failover check). A measured run
+must not switch models silently: `run_guard.py` passes no fallback tiers (see `AGENTS.md`, Step 5). How to read the result folders: `tests/README.md`, "How to read the results".

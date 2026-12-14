@@ -1,0 +1,18 @@
+event: start
+data: {"trace_id": "d58073d329d3409e950ceb2163a01245"}
+
+event: stage
+data: {"stage": "model", "status": "start"}
+
+event: stage
+data: {"stage": "fallback", "from": "fake:service-smoke", "to": "fake:backup", "reason": "unavailable"}
+
+event: stage
+data: {"stage": "model", "status": "start"}
+
+event: error
+data: {"status": 503, "detail": "the model provider is unavailable; retry later", "retry_after": "30"}
+
+event: done
+data: {"trace_id": "d58073d329d3409e950ceb2163a01245"}
+

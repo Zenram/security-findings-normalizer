@@ -43,3 +43,12 @@ openai==3.60.0
 # Model Context Protocol SDK (own findings server, Step 2). High-level class is
 # `MCPServer`. Verified importable on Python 3.13.
 mcp==2.3.0
+
+# --- Part 4 (Service) --------------------------------------------------------
+# HTTP API over the Part 3 agent. All exact pins; each name was checked on PyPI on 2026-12-08
+# (`pip index versions`) and installed together with the packages above on Python 3.13 (`pip check` clean).
+fastapi==0.165.2
+uvicorn==0.56.0              # ASGI server; run with ONE worker (counters and local stores are per process)
+redis==8.2.0                 # async client (redis.asyncio): cache, rate limit, budget, job state
+fakeredis==2.41.0            # in-memory Redis for offline tests and CI (no server, no network)
+httpx==0.29.0                # FastAPI TestClient and the async benchmark client

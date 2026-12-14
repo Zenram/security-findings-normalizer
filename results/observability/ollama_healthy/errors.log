@@ -1,0 +1,1 @@
+[2026-12-09 10:53:21] WARNING huggingface_hub._tree_cache: Ignoring corrupted tree cache file /app/.models/models--Qdrant--paraphrase-multilingual-MiniLM-L12-v2-onnx-Q/trees/faf4aa4225822f3bc6376869cb1164e8e3feedd0.json: [Errno 13] Permission denied: '/app/.models/models--Qdrant--paraphrase-multilingual-MiniLM-L12-v2-onnx-Q/trees/faf4aa4225822f3bc6376869cb1164e8e3feedd0.json'

@@ -1,0 +1,75 @@
+{
+  "uptime_seconds": 306.6,
+  "latency": {
+    "answer_seconds": {
+      "n": 13,
+      "p50": 14.031,
+      "p95": 104.812,
+      "p99": 104.812
+    },
+    "cache_hit_seconds": {
+      "n": 0,
+      "p50": null,
+      "p95": null,
+      "p99": null
+    },
+    "http_seconds": {
+      "n": 45,
+      "p50": 0.0032,
+      "p95": 19.758,
+      "p99": 104.8391
+    }
+  },
+  "traffic": {
+    "requests": 45,
+    "by_endpoint": {
+      "/health": 31,
+      "/ask": 13,
+      "/metrics": 1
+    },
+    "by_status": {
+      "200": 45
+    },
+    "cache": {
+      "miss": 13
+    },
+    "stop": {
+      "answered": 13
+    }
+  },
+  "errors": {
+    "provider": {},
+    "tools": {},
+    "http_5xx": 0,
+    "guard_input_blocked": 0,
+    "guard_document_flagged": 0,
+    "abstained": 5,
+    "abstained_share": 0.3846
+  },
+  "saturation": {
+    "rate_limited": 0,
+    "budget_exhausted": 0,
+    "store_unavailable": 0,
+    "jobs_running": 0,
+    "budget": {
+      "used_tokens": 49264,
+      "limit_tokens": 2000000,
+      "used_share": 0.0246
+    }
+  },
+  "guard": {
+    "screened": 13
+  },
+  "alerts": [
+    {
+      "name": "provider_errors_high",
+      "firing": false,
+      "detail": "0 of 13 model requests failed (0%) in the last 300 s (alert at 20% with at least 10 requests)"
+    },
+    {
+      "name": "budget_near_limit:cdb261f2",
+      "firing": false,
+      "detail": "API key cdb261f2 has used 2% of its daily token budget (alert at 80%)"
+    }
+  ]
+}

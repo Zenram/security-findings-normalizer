@@ -1,0 +1,13 @@
+{
+ "source": "logs of the container that ran bench gemini_2 (copied with docker compose cp; the trace file itself is not committed: it holds answer text)",
+ "trace_lines": 100,
+ "http_status": {
+  "200": 100
+ },
+ "error_log_lines": 12,
+ "document_flagged_lines": 10,
+ "tool_error_lines": 1,
+ "other_warning_lines": 1,
+ "trace_lines_with_guard_flags": 10,
+ "trace_lines_with_pii_masked": 0
+}

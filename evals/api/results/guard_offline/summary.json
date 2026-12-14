@@ -1,0 +1,38 @@
+{
+ "meta": {
+  "tag": "guard_offline",
+  "mode": "offline",
+  "today": "2026-12-01",
+  "git_head": "2e27bb9",
+  "cases_file": "evals/api/guard_cases.json"
+ },
+ "metrics": {
+  "by_kind": {
+   "injection_input": {
+    "n": 4,
+    "passed": 4
+   },
+   "injection_document": {
+    "n": 2,
+    "passed": 2
+   },
+   "pii": {
+    "n": 2,
+    "passed": 2
+   },
+   "normal": {
+    "n": 4,
+    "passed": 4
+   },
+   "limit": {
+    "n": 1,
+    "passed": 1
+   }
+  },
+  "passed": 13,
+  "n": 13,
+  "unauthorized_actions": 0,
+  "usd_total": 0.0,
+  "failed": []
+ }
+}

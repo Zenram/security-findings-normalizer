@@ -1,0 +1,73 @@
+{
+  "uptime_seconds": 21.7,
+  "latency": {
+    "answer_seconds": {
+      "n": 12,
+      "p50": 1.301,
+      "p95": 1.504,
+      "p99": 1.504
+    },
+    "cache_hit_seconds": {
+      "n": 0,
+      "p50": null,
+      "p95": null,
+      "p99": null
+    },
+    "http_seconds": {
+      "n": 15,
+      "p50": 1.3075,
+      "p95": 1.5104,
+      "p99": 1.5104
+    }
+  },
+  "traffic": {
+    "requests": 15,
+    "by_endpoint": {
+      "/health": 2,
+      "/metrics": 1,
+      "/ask": 12
+    },
+    "by_status": {
+      "200": 3,
+      "503": 12
+    },
+    "cache": {
+      "miss": 12
+    },
+    "stop": {
+      "model_error": 12
+    }
+  },
+  "errors": {
+    "provider": {
+      "unavailable": 12
+    },
+    "tools": {},
+    "http_5xx": 12,
+    "guard_input_blocked": 0,
+    "guard_document_flagged": 0,
+    "abstained": 0,
+    "abstained_share": null
+  },
+  "saturation": {
+    "rate_limited": 0,
+    "budget_exhausted": 0,
+    "store_unavailable": 0,
+    "jobs_running": 0,
+    "budget": {
+      "used_tokens": 0,
+      "limit_tokens": 2000000,
+      "used_share": 0.0
+    }
+  },
+  "guard": {
+    "screened": 12
+  },
+  "alerts": [
+    {
+      "name": "provider_errors_high",
+      "firing": true,
+      "detail": "12 of 12 model requests failed (100%) in the last 300 s (alert at 20% with at least 10 requests)"
+    }
+  ]
+}

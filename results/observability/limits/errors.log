@@ -1,0 +1,4 @@
+[2026-12-09 10:39:47] ERROR service: ALERT budget_near_limit:cdb261f2 FIRING: API key cdb261f2 has used 80% of its daily token budget (alert at 80%). Notify: owner of the API key. Action: check in traces.jsonl whether the usage is expected (a loop?); raise DAILY_TOKEN_BUDGET or stop the client; at 100% the key gets 429 until 00:00 UTC
+[2026-12-09 10:39:47] WARNING service: request refused: trace=dfc545d6772340ecbf2116f9fad375d5 key=cdb261f2 endpoint=/ask status=429 reason=budget_exhausted
+[2026-12-09 10:39:47] WARNING service: request refused: trace=712a39f97e264d76b7240e209762adcc key=cdb261f2 endpoint=/ask status=429 reason=rate_limited
+[2026-12-09 10:39:47] WARNING service: request refused: trace=06fe053d8e404c5e96b3d9fd6147072f key=cdb261f2 endpoint=/ask status=429 reason=rate_limited

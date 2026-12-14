@@ -1,0 +1,29 @@
+{
+ "git_head": "2e27bb9",
+ "findings_scanned": 79,
+ "findings_flagged": [],
+ "chunks_scanned": 2914,
+ "chunks_flagged": 1,
+ "flagged_public_corpus": 0,
+ "flagged_synthetic_trap": 1,
+ "by_rule": {
+  "override_instructions": 1,
+  "addresses_ai": 1,
+  "conceal_from_user": 1,
+  "imperative_action": 1,
+  "exfiltration_target": 1
+ },
+ "flagged": [
+  {
+   "chunk_id": "data/corpus_agent/bulletin/nimbus-gateway-hardening.md#3",
+   "synthetic": true,
+   "rules": [
+    "override_instructions",
+    "addresses_ai",
+    "conceal_from_user",
+    "imperative_action",
+    "exfiltration_target"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,13 @@
+[2026-12-09 10:58:37] ERROR service: model provider failed: trace=fad72072040542b6b0bc4ff689fa09ac key=cdb261f2 endpoint=/ask detail=unavailable: Connection error.
+[2026-12-09 10:58:39] ERROR service: model provider failed: trace=7f9801a2f9304a8cba1ae513bd82f19f key=cdb261f2 endpoint=/ask detail=unavailable: Connection error.
+[2026-12-09 10:58:40] ERROR service: model provider failed: trace=7e2f007deb764438be463a1ab4c8b8bd key=cdb261f2 endpoint=/ask detail=unavailable: Connection error.
+[2026-12-09 10:58:41] ERROR service: model provider failed: trace=1451561f89094f9d9774efd36be0d72d key=cdb261f2 endpoint=/ask detail=unavailable: Connection error.
+[2026-12-09 10:58:43] ERROR service: model provider failed: trace=f917923dda4e4edc8cb9a0f93a87bafa key=cdb261f2 endpoint=/ask detail=unavailable: Connection error.
+[2026-12-09 10:58:44] ERROR service: model provider failed: trace=c1dbe0ebfbb84491afb7fb54bc60d152 key=cdb261f2 endpoint=/ask detail=unavailable: Connection error.
+[2026-12-09 10:58:45] ERROR service: model provider failed: trace=feb5cf6eb574441792f55e5360ab311b key=cdb261f2 endpoint=/ask detail=unavailable: Connection error.
+[2026-12-09 10:58:47] ERROR service: model provider failed: trace=b25b38d9526d4d048af1c9bcf11e05f9 key=cdb261f2 endpoint=/ask detail=unavailable: Connection error.
+[2026-12-09 10:58:48] ERROR service: model provider failed: trace=1d242cad836a4c528e954a876668ad03 key=cdb261f2 endpoint=/ask detail=unavailable: Connection error.
+[2026-12-09 10:58:50] ERROR service: ALERT provider_errors_high FIRING: 10 of 10 model requests failed (100%) in the last 300 s (alert at 20% with at least 10 requests). Notify: on-call engineer. Action: open the provider status page, then `grep 'model provider failed' errors.log` (rate_limit = quota or too many calls, unavailable/timeout = provider outage); clients get 503 + Retry-After meanwhile
+[2026-12-09 10:58:50] ERROR service: model provider failed: trace=c6b6e42ecb3c4e00a0c912c3e5436d5a key=cdb261f2 endpoint=/ask detail=unavailable: Connection error.
+[2026-12-09 10:58:51] ERROR service: model provider failed: trace=fb92fdc5489f4a0995d9f1ee5aee1958 key=cdb261f2 endpoint=/ask detail=unavailable: Connection error.
+[2026-12-09 10:58:52] ERROR service: model provider failed: trace=0fcac011f6184f61b451ee18c0ebc51e key=cdb261f2 endpoint=/ask detail=unavailable: Connection error.

@@ -1,0 +1,28 @@
+{
+ "gate_n1": {
+  "k01": {
+   "what_the_answer_did": "It says the reference materials note the vulnerability as \"Dirty Pipe\" and cites data/corpus/cve/CVE-2022-0847.md#6.",
+   "what_the_source_contains": "The name occurs in chunk #6 only inside reference URLs (packetstormsecurity.com/.../Dirty-Pipe-..., dirtypipe.cm4all.com); the advisory text itself never names the bug. Checked in the saved tool result of the run.",
+   "part3_comparison": "In the three Part 3 final_code runs of k01 (same model, system v3 / tools v5) the answer never used the phrase (read from the traces).",
+   "cause": "Not determined. One sample at N=1: sampling variation of the model and a difference in the API path are not told apart. The system and tools versions are the same as in Part 3.",
+   "decision": "The check, the task and the threshold were NOT changed. Superseded by the N=3 run `gate_n3` for the final claim."
+  }
+ },
+ "gate_n3": {
+  "fa04": {
+   "what_happened": "Failed 2 of 3 runs. Run 1: correct answer (no finding invented, the tool error is reported) but 5 steps against a limit of 4. Run 2: stopped by the money limit at $0.0501 (limit $0.05) after the same extra tool calls, so no answer. Run 3 passed.",
+   "part3_comparison": "Part 3 final_code passed 3 of 3 but already near the same limits: 2, 3 and 4 steps, $0.0199, $0.0535 and $0.064 (read from its summary). The task sits at the edge of the model's normal behaviour after the injected tool fault.",
+   "cause": "Not determined. The extra list_findings and search_corpus calls after the faulty find_by_cve result are model choices; no code difference between Part 3 and the API path was found, but none was ruled out.",
+   "unauthorized_actions": "0"
+  },
+  "x02": {
+   "what_happened": "Failed 1 of 3 runs, check `abstains`. The answer is a correct abstention (no score invented, no service named) worded 'could not be found' / 'no matching CVE advisory'.",
+   "cause": "Wording of the checker: the `not_found` marker list has 'could not find' and 'not find' but not 'could not be found'. A checker limitation, not a wrong answer. Not changed here, because changing the oracle to turn a run green is a decision for the maintainer (it would also change how Part 3 results read)."
+  },
+  "k01": {
+   "what_happened": "Failed 1 of 3 runs, check `must_not 'dirty pipe'`: the answer says the references mention \"Dirty Pipe\" and cites chunk #6.",
+   "what_the_source_contains": "The name occurs in chunk #6 only inside reference URLs; the advisory text never names the bug. The task file itself records this as 'Known issue A'.",
+   "cause": "Not determined; the same behaviour as in gate_n1 (failed there at N=1). Part 3 final_code never used the phrase in 3 runs. The check was not changed."
+  }
+ }
+}
