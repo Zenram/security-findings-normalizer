@@ -1,21 +1,29 @@
 # Security Findings Normalizer
 
-An applied-AI capstone over a real security corpus. All four parts are built; Part 4 (service) has Steps 1-5:
+A security engineer triaging a vulnerability needs to decide whether an owned system has a matching finding, who should investigate it, and what evidence supports that decision. Today the analyst joins scanner exports and team reports to public advisories by hand. This service returns the finding visible to the caller and the source passage that explains it. The analyst decides whether to open a ticket.
 
-- **Part 1 — Extraction.** Turns "dirty" security texts (team reports, CNAPP/ASPM
-  alert exports, scanner output) into valid structured JSON against one canonical
-  schema, and proves — with numbers — which model and prompt to pick.
-- **Part 2 — RAG.** Answers questions over the corpus with **cited sources** and
-  an honest **"I don't know"**, with retrieval + answer quality measured and
-  gated in CI.
-- **Part 3 — Agent.** A tool-calling agent over the Part 2 corpus and the organisation's findings (own MCP server),
-  with execution limits, human approval for side effects, memory and feedback; measured in `REPORT_PART3.md`
-  (see "Part 3 — Agent" below).
-- **Part 4 — Service.** The Part 3 agent behind an HTTP API, with a cache, limits, guardrails, observability and model failover;
-  measured in `REPORT_PART4.md` (see "Part 4 — Service" below).
+Offline, a parser handles structured export rows and an extraction model normalizes free-text reports into a findings snapshot. At request time, an exact CVE lookup identifies matching records within the caller's team scope. For a question that also asks what the vulnerability means, the agent retrieves the advisory and combines the two sources in its answer.
 
-> "Part" = one of the 4 capstone parts (Extraction → RAG → Agent → Service).
-> Part 4 (production service) is built in 5 Steps: 1 API layer, 2 cost and latency, 3 guardrails, 4 observability, 5 architecture and failover.
+### Try a triage question
+
+> Are we affected by CVE-2022-0847? Tell me which team owns the finding and what the vulnerability is.
+
+| What to check | Evidence |
+|---|---|
+| Does the snapshot contain a match? | The sanitized LinPEAS version check flagged a *potentially vulnerable shared host kernel*. The security caller can see the third finding, `linpeas__linpeas_alpine_3.20_sanitized:2`, owned by DevOps. Confirm the host's current patch state during follow-up. [Normalized finding and scanner evidence](results/corpus/linpeas__linpeas_alpine_3.20_sanitized.json) |
+| What does the CVE mean? | The advisory describes a Linux kernel flaw that can allow a local user to escalate privileges. Check the explanation against the cited description passage. [Advisory description](data/corpus/cve/CVE-2022-0847.md#description) |
+| What changes for another team? | For the same CVE, the findings store returns zero visible records and one hidden by policy to the Data caller. Use a separate Data API key for the HTTP lookup. [Service credentials and request examples](QUICKSTART_PART4.md) |
+
+**How we measure usefulness.** Count an answer as successful when it answers the question correctly, respects the caller's scope, and cites evidence for each material claim. For the question above, inspect both the finding and the advisory passage. Report the number of successful answers out of 12 planned per evaluation arm, three repeats each of four tasks. The broader agent gate also exercises greetings, budget stops and other tasks. [Task definitions](evals/agent/tasks.json)
+
+| Task | Caller | Evidence to inspect |
+|---|---|---|
+| `d01` · Top web application risk | Security | The cited OWASP passage ranks Broken Access Control first in the 2021 Top 10. |
+| `f02` · Open findings for my team | Dev | The cited snapshot records support the two open Dev findings. Verify each finding's team and status. |
+| `m01` · Are we affected? | Security | The DevOps finding and the advisory description shown above support different parts of the answer. |
+| `c02` · High-severity remediation deadline | Dev | Both dated versions of the synthetic SLA policy explain the conflict and support the current 30-day deadline. |
+
+To start the API and Redis with Docker Compose, follow the [service quickstart](QUICKSTART_PART4.md#1-start-one-command). The free `fake` profile exercises the endpoints with a fixed response. Use a live model profile for generated answers with citations.
 
 ## Quickstarts
 
