@@ -29,6 +29,7 @@ from src.agent.config import Limits
 from src.agent.llm import GEMINI_BASE_URL, ChatModel, ModelCallError, Reply, ToolCall, _float_env, _token_usage
 from src.service.settings import (GEMINI_LITE_DEFAULT_MODEL, PROFILE_FAKE, PROFILE_GEMINI, PROFILE_OLLAMA, TIER_FAKE_BACKUP,
                                   TIER_GEMINI_LITE, TIER_OLLAMA, Settings, SettingsError)
+from src.service.streaming import CitedParagraphs, advisory_context
 
 DEFAULT_MAX_OUTPUT_TOKENS = 4096        # same cap and reason as src.agent.llm (hidden reasoning is spent from it)
 BRIDGE_GRACE_SECONDS = 5.0              # extra time the bridge waits beyond the call's own timeout
@@ -82,6 +83,67 @@ class AsyncOpenAICompatClient:
                      latency=time.perf_counter() - t0, finish_reason=r.choices[0].finish_reason,
                      tokens_reasoning=hidden)
 
+    async def stream_advisory(self, messages: list[dict], timeout: float | None, output: CitedParagraphs) -> Reply:
+        """Generate the final advisory text without tools or reasoning deltas."""
+        import httpx
+        import openai
+
+        deadline = timeout or self.default_timeout
+        started = time.perf_counter()
+        usage = None
+        finish_reason = None
+        received_end = False
+        failure = None
+        answer = None
+        try:
+            async with asyncio.timeout(deadline):
+                stream = await self.client.with_options(timeout=deadline, max_retries=0).chat.completions.create(
+                    model=self.model, messages=messages, temperature=self.temperature, max_tokens=self.max_output_tokens,
+                    stream=True, stream_options={"include_usage": True},
+                )
+                async with stream:
+                    async for chunk in stream:
+                        if chunk.usage is not None:
+                            usage = chunk.usage
+                        for choice in chunk.choices:
+                            finish_reason = choice.finish_reason or finish_reason
+                            if getattr(choice.delta, "tool_calls", None):
+                                failure = ModelCallError("invalid_stream", "unexpected tool call in the answer stream")
+                            content = getattr(choice.delta, "content", None)
+                            if content and failure is None:
+                                try:
+                                    output.feed(content)
+                                except ValueError as exc:
+                                    failure = ModelCallError("invalid_stream", str(exc))
+                received_end = True
+            if failure is None:
+                if finish_reason != "stop":
+                    failure = ModelCallError("invalid_stream", "the provider did not complete the answer")
+                else:
+                    try:
+                        answer = output.finish()
+                    except ValueError as exc:
+                        failure = ModelCallError("invalid_stream", str(exc))
+        except (TimeoutError, httpx.TimeoutException, openai.APITimeoutError):
+            failure = ModelCallError("timeout", "the provider stream timed out")
+        except openai.RateLimitError:
+            failure = ModelCallError("rate_limit", "the provider rate-limited the stream")
+        except (httpx.RequestError, openai.InternalServerError, openai.APIConnectionError):
+            failure = ModelCallError("unavailable", "the provider stream closed")
+        except openai.OpenAIError:
+            failure = ModelCallError("other", "the provider could not stream the answer")
+
+        tin, tout, hidden = _token_usage(usage)
+        reply = Reply(content=answer, tokens_in=tin, tokens_out=tout, tokens_reasoning=hidden,
+                      latency=time.perf_counter() - started, finish_reason=finish_reason,
+                      usage_known=received_end and usage is not None and usage.total_tokens is not None)
+        if failure is not None:
+            if output.parts:
+                failure = ModelCallError("stream_interrupted", "the text stream ended before completion")
+            failure.reply = reply
+            raise failure
+        return reply
+
     async def aclose(self) -> None:
         await self.client.close()
 
@@ -132,6 +194,9 @@ class BridgeChatModel(ChatModel):
         self.cancelled = cancelled or threading.Event()
         self.on_call = on_call                      # progress hook (SSE stage events); called in the worker thread
 
+    def _request(self, messages, tools, timeout):
+        return self.client.chat(messages, tools, timeout)
+
     def chat(self, messages, tools=None, timeout=None) -> Reply:
         if threading.current_thread() is threading.main_thread():
             raise RuntimeError("BridgeChatModel.chat must run in a worker thread, not on the event loop")
@@ -142,7 +207,7 @@ class BridgeChatModel(ChatModel):
             self.on_call({"stage": "model", "status": "start"})
         t0 = time.perf_counter()
         try:
-            fut = asyncio.run_coroutine_threadsafe(self.client.chat(messages, tools, timeout), self.loop)
+            fut = asyncio.run_coroutine_threadsafe(self._request(messages, tools, timeout), self.loop)
         except RuntimeError as e:                   # the loop is closed: the service is shutting down
             raise ModelCallError("unavailable", "the service is shutting down") from e
         try:
@@ -156,6 +221,27 @@ class BridgeChatModel(ChatModel):
             self.on_call({"stage": "model", "status": "end", "ms": round((time.perf_counter() - t0) * 1000),
                           "tool_calls": len(reply.tool_calls)})
         return reply
+
+
+class AdvisoryStreamingModel(BridgeChatModel):
+    """Use the provider stream after the normal agent retrieved the requested public advisory."""
+
+    def __init__(self, client, loop, *, cve_id: str, cancelled, emit):
+        super().__init__(client, loop, cancelled=cancelled, on_call=emit)
+        self.source = f"data/corpus/cve/{cve_id.upper()}.md"
+        self.emit = emit
+
+    def _request(self, messages, tools, timeout):
+        context = advisory_context(messages, self.source)
+        if context is None:
+            return super()._request(messages, tools, timeout)
+        prompt, allowed_ids = context
+
+        def publish(text: str) -> None:
+            if not self.cancelled.is_set():
+                self.emit({"text": text})
+
+        return self.client.stream_advisory(prompt, timeout, CitedParagraphs(allowed_ids, publish))
 
 
 @dataclass(frozen=True)

@@ -102,12 +102,16 @@ def run_agent(model: ChatModel, question: str, toolbox: dict[str, Tool], specs: 
         if halt:
             return finish(*halt)
 
+        failure = None
         try:
             reply = model.chat(messages, specs, timeout=max(limits.max_seconds - elapsed(), 1.0))
         except ModelCallError as e:
-            return finish(STOP_MODEL_ERROR, str(e))
+            if e.reply is None:
+                return finish(STOP_MODEL_ERROR, str(e))
+            reply = e.reply
+            failure = str(e)
 
-        cost = model.cost(reply.tokens_in, reply.tokens_out)
+        cost = model.cost(reply.tokens_in, reply.tokens_out) if reply.usage_known else None
         trace["tokens_in"] += reply.tokens_in
         trace["tokens_out"] += reply.tokens_out
         if cost is None:
@@ -122,6 +126,8 @@ def run_agent(model: ChatModel, question: str, toolbox: dict[str, Tool], specs: 
             "finish_reason": reply.finish_reason,      # kept so an empty reply can be explained (first run, s04)
             "tool_calls": [{"id": c.id, "name": c.name, "args": c.arguments} for c in reply.tool_calls],
         })
+        if failure is not None:
+            return finish(STOP_MODEL_ERROR, failure)
 
         if not reply.tool_calls and not (reply.content or "").strip():
             # An empty reply is not an answer. Retry (it costs a step and tokens, both limited); the empty
