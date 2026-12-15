@@ -18,8 +18,9 @@ screens, cache, agent, model). The tables in `REPORT_PART4.md` are generated fro
 2. **Mix**: the cache is cleared once, then every question is sent twice (`--copies 2`) in a shuffled, seeded order: 40 requests, 50 % repeats by construction.
    Hits and misses happen naturally; nothing is cleared inside the mix.
 
-The requests are sequential, so the latencies are single-user latencies. Times: *first event* = the `start` event (the server accepted the request),
-*first stage* = the first stage event, *answer* = the `answer` event (the agent finished). There is **no token streaming**, so none of these is a token latency.
+The requests are sequential, so the latencies are single-user latencies. The runner measures the `start`, first `stage`, first visible text,
+final `answer`, and `done` events separately. The first nonempty `answer_delta` supplies the first visible text for streamed responses.
+For buffered responses that measurement comes from the final answer. The incremental timing table uses requests that received text deltas.
 
 ## How to run
 
@@ -84,3 +85,15 @@ the prices and the service settings of the run.
 
 Each folder: `meta.json` (settings of the run), `requests.jsonl` (one row per request), `tables.json`, `tables.md`. Never edit these files by hand: if a number is wrong, fix the cause and run again with a new tag.
 Tests (offline, against the real app with fakeredis): `tests/test_bench.py`.
+
+## Final capstone HTTP workload
+
+The six distinct requests run through `POST /ask/stream` in this order: `d01`, `k01`, `m01`, `a02`, `f02`, and `c02`. They cover public references, the public advisory stream, the two-source reviewer question, scoped visibility, team findings, and a policy conflict. Record `d01` separately as the first request.
+
+Start a fresh Compose project with isolated Redis and distinct API credentials for Security, Dev, and Data. Set `BENCH_SECURITY_API_KEY`, `BENCH_DEV_API_KEY`, and `BENCH_DATA_API_KEY` from those credentials. Choose the port of that loopback stack, a new result tag, and the approved budget.
+
+```bash
+python3 -m bench.final_core --port 8000 --tag final_http --max-usd 0.50
+```
+
+The runner saves request rows as they arrive, including the trace ID, provider usage, timing, and any visible increments. The summary uses all attempted requests for USD per 1,000 when every attempt has a recorded cost. Completion latency and streamed first-text latency show the sample sizes and exclude the first request.

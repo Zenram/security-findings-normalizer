@@ -85,12 +85,17 @@ def analyse(meta: dict, rows: list[dict]) -> dict:
             seen[r["query_id"]] = r
     same = [b["answer_sha"] == a["answer_sha"] for a, b in repeats if b["cache"] == "hit"]
     not_cached = sorted({b["query_id"] for a, b in repeats if b["cache"] != "hit"})
+    streamed = [r for r in steady if r.get("text_deltas", 0)]
+    attempted_usd = usd(rows)
     return {
         "meta": meta, "requests": len(rows), "errors": [{"phase": r["phase"], "query_id": r["query_id"], "status": r["status"],
                                                           "error": r["error"]} for r in errors],
         "first_request": None if not first else {k: first[k] for k in ("phase", "query_id", "status", "first_event_s",
                                                                       "first_stage_s", "answer_s", "usd", "stop", "steps", "model")},
         "models": sorted({r["model"] for r in rows if r["model"]}),
+        "streamed": {"first_text_s": lat([r["first_text_s"] for r in streamed]),
+                     "done_s": lat([r["done_s"] for r in streamed])},
+        "attempted_usd_per_1000": None if attempted_usd is None else attempted_usd * 1000,
         "uncached": {**block(unc), "n": len(unc), "stop": _count(unc, "stop"), "usd_per_request": unc_usd,
                      "usd_per_1000": None if unc_usd is None else unc_usd * 1000,
                      "tokens_in": _mean([r["tokens_in"] for r in unc]), "tokens_out": _mean([r["tokens_out"] for r in unc]),
@@ -154,8 +159,15 @@ def render(a: dict) -> str:
         ans = b["answer_s"]
         L.append(f"| {name} | {ans['n']} | {f(b['first_event_s']['p50'], 3)} | {f(b['first_stage_s']['p50'], 3)} | {f(ans['p50'], 3)} | "
                  f"{f(ans['p95'], 3)} | {f(ans['p99'], 3)} | {f(ans['mean'], 3)} | {f(ans['max'], 3)} |")
-    L += ["", "First event = the `start` SSE event; first stage = the first stage event; answer = the final `answer` event. "
-          "The answer arrives as ONE event after the agent finished (no token streaming), so none of these is a time to the first token.", ""]
+    L += ["", "The final answer time is measured at the `answer` SSE event.", ""]
+    if a["streamed"]["first_text_s"]["n"]:
+        first_text, done = a["streamed"]["first_text_s"], a["streamed"]["done_s"]
+        L += ["### Incremental answer timing (seconds, steady state)", "",
+              "| Measure | Samples | p50 | p95 |", "|---|---:|---:|---:|",
+              f"| First visible text | {first_text['n']} | {f(first_text['p50'], 3)} | {f(first_text['p95'], 3)} |",
+              f"| Completion event | {done['n']} | {f(done['p50'], 3)} | {f(done['p95'], 3)} |", ""]
+    else:
+        L += ["The steady-state sample recorded no token streaming.", ""]
     L += ["### Uncached, pass by pass (the first request of the run is left out of pass 1)", "",
           "| pass | n | answer p50 s | answer mean s | retrieval mean ms | usd / request |", "|---|---|---|---|---|---|"]
     for n_pass, b in a["uncached_by_pass"].items():
@@ -179,6 +191,9 @@ def render(a: dict) -> str:
           f"| uncached | {u['n']} | {f(u['usd_per_request'], 5)} | {f(u['usd_per_1000'], 2)} | {f(u['tokens_in'], 0)} | "
           f"{f(u['tokens_out'], 0)} | {f(u['steps'], 2)} |",
           f"| mix (cache on) | {mx['n']} | {f(mx['usd_per_request'], 5)} | {f(mx['usd_per_1000'], 2)} | | | |", ""]
+    L += [f"USD per 1,000 attempted requests (including the first request and failures) "
+          f"**{f(a['attempted_usd_per_1000'], 2)}**, across {a['requests']} attempts. "
+          "This figure is unavailable if any attempt has unknown cost.", ""]
     sv = a["saving"]
     L += [f"Mix hit rate **{pc(100 * mx['hit_rate'] if mx['hit_rate'] is not None else None)}**; cost saving vs uncached "
           f"**{pc(sv['cost_pct'])}**; mean answer time saving **{pc(sv['mean_latency_pct'])}**. "
