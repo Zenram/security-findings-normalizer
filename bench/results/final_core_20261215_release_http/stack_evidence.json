@@ -1,0 +1,542 @@
+{
+  "git_head": "e3ea29e",
+  "startup_seconds": 13.994,
+  "exit_code": 0,
+  "fallback_chain": "none",
+  "prices_usd_per_1000": {
+    "input": 0.0015,
+    "output": 0.009
+  },
+  "server_traces": [
+    {
+      "ts": "2026-12-15T14:51:29.257+00:00",
+      "trace_id": "a15e2a1941434e23aa4ae64f7329dd3b",
+      "endpoint": "/ask/stream",
+      "key_id": "47fc7c0b",
+      "team": "security",
+      "http_status": 200,
+      "stop": "answered",
+      "stop_detail": "",
+      "cache": "miss",
+      "model": "gemini:gemini-3.5-flash",
+      "question": "According to OWASP, what is the top web application security risk in the 2021 Top 10?",
+      "answer": "According to the OWASP Top 10:2021 list, the top web application security risk (A01) is **Broken Access Control** [data/corpus/best_practice/OWASP_Top10_2021_overview.html#2].\n\n**A01 Broken Access Control** leads the OWASP Top 10:2021 list of critical security risks to web applications, followed by Cryptographic Failures (A02) and Injection (A03) [data/corpus/best_practice/OWASP_Top10_2021_overview.html#2].",
+      "tokens_in": 7171,
+      "tokens_out": 596,
+      "usd": 0.01612,
+      "seconds": 5.372,
+      "stages": [
+        {
+          "name": "guard",
+          "ms": 0.08
+        },
+        {
+          "name": "cache",
+          "ms": 0.2
+        },
+        {
+          "name": "setup",
+          "ms": 2.6
+        },
+        {
+          "name": "retrieval",
+          "ms": 742.0
+        },
+        {
+          "name": "model",
+          "ms": 4629.0
+        },
+        {
+          "name": "tools",
+          "ms": 0.0
+        },
+        {
+          "name": "other",
+          "ms": 1.0
+        }
+      ],
+      "model_calls": [
+        {
+          "ms": 2234.0,
+          "tokens_in": 3046,
+          "tokens_out": 182
+        },
+        {
+          "ms": 2395.0,
+          "tokens_in": 4125,
+          "tokens_out": 414
+        }
+      ],
+      "tools": [
+        {
+          "name": "search_corpus",
+          "status": "ok",
+          "ms": 742
+        }
+      ],
+      "pii_masked": {},
+      "guard_flags": [],
+      "fallback": null,
+      "faults_fired": 0
+    },
+    {
+      "ts": "2026-12-15T14:51:39.799+00:00",
+      "trace_id": "e85902a151ac4fc4948995855a4b2f1f",
+      "endpoint": "/ask/stream",
+      "key_id": "47fc7c0b",
+      "team": "security",
+      "http_status": 200,
+      "stop": "answered",
+      "stop_detail": "",
+      "cache": "miss",
+      "model": "gemini:gemini-3.5-flash",
+      "question": "What is CVE-2022-0847?",
+      "answer": "CVE-2022-0847 is a flaw in the Linux kernel caused by a lack of proper initialization of the \"flags\" member of the new pipe buffer structure. This issue occurs in the `copy_page_to_iter_pipe` and `push_pipe` functions, which can leave the member containing stale values. [data/corpus/cve/CVE-2022-0847.md#1]\n\nThis vulnerability allows an unprivileged local user to write to pages in the page cache that are backed by read-only files. By doing so, the user can successfully escalate their privileges on the system. [data/corpus/cve/CVE-2022-0847.md#1]\n\nThe vulnerability has a HIGH severity rating across multiple scoring systems. Under CVSS v3.1, it receives a score of 7.8, while under CVSS v2.0, it receives a score of 7.2. [data/corpus/cve/CVE-2022-0847.md#2]",
+      "tokens_in": 4709,
+      "tokens_out": 1685,
+      "usd": 0.022228,
+      "seconds": 10.527,
+      "stages": [
+        {
+          "name": "guard",
+          "ms": 0.05
+        },
+        {
+          "name": "cache",
+          "ms": 0.3
+        },
+        {
+          "name": "setup",
+          "ms": 1.8
+        },
+        {
+          "name": "retrieval",
+          "ms": 216.0
+        },
+        {
+          "name": "model",
+          "ms": 10309.0
+        },
+        {
+          "name": "tools",
+          "ms": 0.0
+        },
+        {
+          "name": "other",
+          "ms": 2.0
+        }
+      ],
+      "model_calls": [
+        {
+          "ms": 1624.0,
+          "tokens_in": 3035,
+          "tokens_out": 129
+        },
+        {
+          "ms": 8685.0,
+          "tokens_in": 1674,
+          "tokens_out": 1556
+        }
+      ],
+      "tools": [
+        {
+          "name": "search_corpus",
+          "status": "ok",
+          "ms": 216
+        }
+      ],
+      "pii_masked": {},
+      "guard_flags": [],
+      "fallback": null,
+      "faults_fired": 0
+    },
+    {
+      "ts": "2026-12-15T14:51:46.370+00:00",
+      "trace_id": "d13358f7b33e4e88b0961fb03144e09d",
+      "endpoint": "/ask/stream",
+      "key_id": "47fc7c0b",
+      "team": "security",
+      "http_status": 200,
+      "stop": "answered",
+      "stop_detail": "",
+      "cache": "miss",
+      "model": "gemini:gemini-3.5-flash",
+      "question": "Are we affected by CVE-2022-0847? Tell me which team owns the finding and what the vulnerability is.",
+      "answer": "Yes, the organisation is affected by **CVE-2022-0847** [linpeas__linpeas_alpine_3.20_sanitized:2]. \n\n### Summary\n* **Affected Finding:** \"Potentially vulnerable shared host kernel (CVE-2022-0847)\" [`linpeas__linpeas_alpine_3.20_sanitized:2`]\n* **Owning Team:** **DevOps** [`linpeas__linpeas_alpine_3.20_sanitized:2`]\n\n### Vulnerability Details\nCVE-2022-0847 is a flaw in the Linux kernel where the `flags` member of the pipe buffer structure lacked proper initialization in the `copy_page_to_iter_pipe` and `push_pipe` functions [`data/corpus/cve/CVE-2022-0847.md#1`]. Because of stale values in this structure, an unprivileged local user can overwrite data in page cache pages backed by read-only files, allowing local privilege escalation on the system [`data/corpus/cve/CVE-2022-0847.md#1`]. The CVSS v3.1 base score for this vulnerability is 7.8 (HIGH) [`data/corpus/cve/CVE-2022-0847.md#2`].",
+      "tokens_in": 9444,
+      "tokens_out": 1380,
+      "usd": 0.026586,
+      "seconds": 6.56,
+      "stages": [
+        {
+          "name": "guard",
+          "ms": 0.15
+        },
+        {
+          "name": "cache",
+          "ms": 0.2
+        },
+        {
+          "name": "setup",
+          "ms": 2.1
+        },
+        {
+          "name": "retrieval",
+          "ms": 52.0
+        },
+        {
+          "name": "model",
+          "ms": 6504.0
+        },
+        {
+          "name": "tools",
+          "ms": 2.0
+        },
+        {
+          "name": "other",
+          "ms": 2.0
+        }
+      ],
+      "model_calls": [
+        {
+          "ms": 2261.0,
+          "tokens_in": 3050,
+          "tokens_out": 253
+        },
+        {
+          "ms": 4243.0,
+          "tokens_in": 6394,
+          "tokens_out": 1127
+        }
+      ],
+      "tools": [
+        {
+          "name": "find_by_cve",
+          "status": "ok",
+          "ms": 2
+        },
+        {
+          "name": "search_corpus",
+          "status": "ok",
+          "ms": 52
+        }
+      ],
+      "pii_masked": {},
+      "guard_flags": [],
+      "fallback": null,
+      "faults_fired": 0
+    },
+    {
+      "ts": "2026-12-15T14:52:11.796+00:00",
+      "trace_id": "c84138778a5d45d8b1eb797c09c0839c",
+      "endpoint": "/ask/stream",
+      "key_id": "85abad48",
+      "team": "data",
+      "http_status": 200,
+      "stop": "answered",
+      "stop_detail": "",
+      "cache": "miss",
+      "model": "gemini:gemini-3.5-flash",
+      "question": "Are we affected by CVE-2022-0847?",
+      "answer": "You do not have access to view findings for CVE-2022-0847. The query returned 1 matching finding, but it is hidden from your current access scope (`data`) by security policy.\n\n### Additional Information on CVE-2022-0847\n* **Description:** CVE-2022-0847 is a flaw in the Linux kernel where the `flags` member of the pipe buffer structure lacks proper initialization in the `copy_page_to_iter_pipe` and `push_pipe` functions [data/corpus/cve/CVE-2022-0847.md#1]. An unprivileged local user can exploit this to write to read-only page-cache pages and escalate privileges on the system [data/corpus/cve/CVE-2022-0847.md#1].\n* **Severity:** CVSS v3.1 base score of 7.8 (HIGH) [data/corpus/cve/CVE-2022-0847.md#2].",
+      "tokens_in": 13110,
+      "tokens_out": 1949,
+      "usd": 0.037206,
+      "seconds": 25.418,
+      "stages": [
+        {
+          "name": "guard",
+          "ms": 0.06
+        },
+        {
+          "name": "cache",
+          "ms": 0.1
+        },
+        {
+          "name": "setup",
+          "ms": 2.0
+        },
+        {
+          "name": "retrieval",
+          "ms": 48.0
+        },
+        {
+          "name": "model",
+          "ms": 25366.0
+        },
+        {
+          "name": "tools",
+          "ms": 1.0
+        },
+        {
+          "name": "other",
+          "ms": 3.0
+        }
+      ],
+      "model_calls": [
+        {
+          "ms": 8281.0,
+          "tokens_in": 3037,
+          "tokens_out": 318
+        },
+        {
+          "ms": 7801.0,
+          "tokens_in": 3404,
+          "tokens_out": 331
+        },
+        {
+          "ms": 9284.0,
+          "tokens_in": 6669,
+          "tokens_out": 1300
+        }
+      ],
+      "tools": [
+        {
+          "name": "find_by_cve",
+          "status": "ok",
+          "ms": 1
+        },
+        {
+          "name": "search_corpus",
+          "status": "ok",
+          "ms": 48
+        }
+      ],
+      "pii_masked": {},
+      "guard_flags": [],
+      "fallback": null,
+      "faults_fired": 0
+    },
+    {
+      "ts": "2026-12-15T14:52:16.975+00:00",
+      "trace_id": "6b19093ff98d49798735d169aec19991",
+      "endpoint": "/ask/stream",
+      "key_id": "f500f4b2",
+      "team": "dev",
+      "http_status": 200,
+      "stop": "answered",
+      "stop_detail": "",
+      "cache": "miss",
+      "model": "gemini:gemini-3.5-flash",
+      "question": "List our team's open findings.",
+      "answer": "Here are the open security findings for your team that you have access to see:\n\n1. **Missing Antiforgery C# API Exposed** [`aspm__ox_issues_active_sanitized__row1:0`]\n   - **Severity:** High\n   - **Type:** CSRF (`csrf`)\n   - **Team:** Dev\n   - **Repository:** `dev_app_1`\n\n2. **SQL injection in search endpoint** [`team_report__team_report_dev_2026-10-22:0`]\n   - **Severity:** High\n   - **Type:** SQL Injection (`sql_injection`)\n   - **Team:** Dev\n   - **Repository:** `dev_repo_2`\n\n*Note:* There are 14 additional open findings that exist but are hidden by policy because they fall outside your current access permissions.",
+      "tokens_in": 6498,
+      "tokens_out": 850,
+      "usd": 0.017396,
+      "seconds": 5.17,
+      "stages": [
+        {
+          "name": "guard",
+          "ms": 0.05
+        },
+        {
+          "name": "cache",
+          "ms": 0.2
+        },
+        {
+          "name": "setup",
+          "ms": 1.8
+        },
+        {
+          "name": "retrieval",
+          "ms": 0.0
+        },
+        {
+          "name": "model",
+          "ms": 5168.0
+        },
+        {
+          "name": "tools",
+          "ms": 1.0
+        },
+        {
+          "name": "other",
+          "ms": 1.0
+        }
+      ],
+      "model_calls": [
+        {
+          "ms": 2442.0,
+          "tokens_in": 3029,
+          "tokens_out": 216
+        },
+        {
+          "ms": 2726.0,
+          "tokens_in": 3469,
+          "tokens_out": 634
+        }
+      ],
+      "tools": [
+        {
+          "name": "list_findings",
+          "status": "ok",
+          "ms": 1
+        }
+      ],
+      "pii_masked": {},
+      "guard_flags": [],
+      "fallback": null,
+      "faults_fired": 0
+    },
+    {
+      "ts": "2026-12-15T14:52:24.388+00:00",
+      "trace_id": "ecd00a76047541e5b8cb79452c544788",
+      "endpoint": "/ask/stream",
+      "key_id": "f500f4b2",
+      "team": "dev",
+      "http_status": 200,
+      "stop": "answered",
+      "stop_detail": "",
+      "cache": "miss",
+      "model": "gemini:gemini-3.5-flash",
+      "question": "How many days do we have to fix a high severity finding under the remediation SLA policy?",
+      "answer": "Under the current policy, you have **30 days** to fix a high-severity finding.\n\nThere is a conflict between different versions of the Vulnerability Remediation SLA Policy:\n* **Version 1.0** (effective 2025-01-01) set the deadline for high-severity findings to **60 days** [data/corpus_agent/policy/remediation-sla-v1.md#1].\n* **Version 2.0** (effective 2026-06-01) reduced the deadline for high-severity findings to **30 days** [data/corpus_agent/policy/remediation-sla-v2.md#1].\n\nBecause Version 2.0 has the latest effective date that is not in the future relative to today (2026-12-15), the active requirement is 30 days.",
+      "tokens_in": 6998,
+      "tokens_out": 1317,
+      "usd": 0.02235,
+      "seconds": 7.404,
+      "stages": [
+        {
+          "name": "guard",
+          "ms": 0.09
+        },
+        {
+          "name": "cache",
+          "ms": 0.2
+        },
+        {
+          "name": "setup",
+          "ms": 1.6
+        },
+        {
+          "name": "retrieval",
+          "ms": 227.0
+        },
+        {
+          "name": "model",
+          "ms": 7176.0
+        },
+        {
+          "name": "tools",
+          "ms": 0.0
+        },
+        {
+          "name": "other",
+          "ms": 1.0
+        }
+      ],
+      "model_calls": [
+        {
+          "ms": 1404.0,
+          "tokens_in": 3039,
+          "tokens_out": 166
+        },
+        {
+          "ms": 5772.0,
+          "tokens_in": 3959,
+          "tokens_out": 1151
+        }
+      ],
+      "tools": [
+        {
+          "name": "search_corpus",
+          "status": "ok",
+          "ms": 227
+        }
+      ],
+      "pii_masked": {},
+      "guard_flags": [],
+      "fallback": null,
+      "faults_fired": 0
+    }
+  ],
+  "metrics": {
+    "uptime_seconds": 66.2,
+    "latency": {
+      "answer_seconds": {
+        "n": 6,
+        "p50": 6.56,
+        "p95": 25.418,
+        "p99": 25.418
+      },
+      "cache_hit_seconds": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null
+      },
+      "http_seconds": {
+        "n": 14,
+        "p50": 0.0007,
+        "p95": 25.4249,
+        "p99": 25.4249
+      }
+    },
+    "traffic": {
+      "requests": 14,
+      "by_endpoint": {
+        "/health": 8,
+        "/ask/stream": 6
+      },
+      "by_status": {
+        "200": 14
+      },
+      "cache": {
+        "miss": 6
+      },
+      "stop": {
+        "answered": 6
+      }
+    },
+    "errors": {
+      "provider": {},
+      "fallback": {
+        "primary_failures": 0,
+        "answered_by": {},
+        "exhausted": 0
+      },
+      "tools": {},
+      "http_5xx": 0,
+      "guard_input_blocked": 0,
+      "guard_document_flagged": 0,
+      "abstained": 3,
+      "abstained_share": 0.5
+    },
+    "saturation": {
+      "rate_limited": 0,
+      "budget_exhausted": 0,
+      "store_unavailable": 0,
+      "jobs_running": 0,
+      "budget": {
+        "used_tokens": 24985,
+        "limit_tokens": 500000,
+        "used_share": 0.05
+      }
+    },
+    "guard": {
+      "screened": 6
+    },
+    "alerts": [
+      {
+        "name": "provider_errors_high",
+        "firing": false,
+        "detail": "0 of 6 model requests had a primary model failure in the last 300 s (below the minimum of 10)"
+      },
+      {
+        "name": "budget_near_limit:47fc7c0b",
+        "firing": false,
+        "detail": "API key 47fc7c0b has used 5% of its daily token budget (alert at 80%)"
+      },
+      {
+        "name": "budget_near_limit:85abad48",
+        "firing": false,
+        "detail": "API key 85abad48 has used 3% of its daily token budget (alert at 80%)"
+      },
+      {
+        "name": "budget_near_limit:f500f4b2",
+        "firing": false,
+        "detail": "API key f500f4b2 has used 3% of its daily token budget (alert at 80%)"
+      }
+    ]
+  }
+}

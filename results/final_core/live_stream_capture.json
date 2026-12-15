@@ -1,0 +1,142 @@
+{
+  "git_head": "e3ea29e",
+  "profile": "gemini",
+  "question_id": "k01",
+  "startup_seconds": 14.498,
+  "accepted": true,
+  "citations": [
+    "data/corpus/cve/CVE-2022-0847.md#1",
+    "data/corpus/cve/CVE-2022-0847.md#2"
+  ],
+  "capture": {
+    "status": 200,
+    "trace_id": "905d196a5fe14b1f952d39137c9c3bc2",
+    "first_event_s": 0.014615916879847646,
+    "first_stage_s": 0.016537916846573353,
+    "first_text_s": 10.11259362497367,
+    "text_deltas": 3,
+    "deltas": [
+      {
+        "seconds": 10.11259362497367,
+        "text": "CVE-2022-0847 stems from a flaw in the Linux kernel where the \"flags\" member of the new pipe buffer structure lacks proper initialization in the `copy_page_to_iter_pipe` and `push_pipe` functions. Because it is not properly initialized, the structure member can contain stale values. [data/corpus/cve/CVE-2022-0847.md#1]"
+      },
+      {
+        "seconds": 10.442796832881868,
+        "text": "\n\nThis flaw enables an unprivileged local user to write to pages in the page cache that are backed by read-only files. As a result, the user can escalate their privileges on the system. [data/corpus/cve/CVE-2022-0847.md#1]"
+      },
+      {
+        "seconds": 10.689479166874662,
+        "text": "\n\nThe vulnerability has been assigned a CVSS 3.1 severity score of 7.8 (HIGH). Additionally, it carries a CVSS 2.0 severity score of 7.2, which is also categorized as HIGH. [data/corpus/cve/CVE-2022-0847.md#2]"
+      }
+    ],
+    "answer_s": 10.6968830418773,
+    "done_s": 10.696937082801014,
+    "error": null,
+    "response": {
+      "trace_id": "905d196a5fe14b1f952d39137c9c3bc2",
+      "answer": "CVE-2022-0847 stems from a flaw in the Linux kernel where the \"flags\" member of the new pipe buffer structure lacks proper initialization in the `copy_page_to_iter_pipe` and `push_pipe` functions. Because it is not properly initialized, the structure member can contain stale values. [data/corpus/cve/CVE-2022-0847.md#1]\n\nThis flaw enables an unprivileged local user to write to pages in the page cache that are backed by read-only files. As a result, the user can escalate their privileges on the system. [data/corpus/cve/CVE-2022-0847.md#1]\n\nThe vulnerability has been assigned a CVSS 3.1 severity score of 7.8 (HIGH). Additionally, it carries a CVSS 2.0 severity score of 7.2, which is also categorized as HIGH. [data/corpus/cve/CVE-2022-0847.md#2]",
+      "stop": "answered",
+      "stop_detail": "",
+      "pending_action": null,
+      "partial": null,
+      "model": "gemini:gemini-3.5-flash",
+      "tokens_in": 4709,
+      "tokens_out": 1725,
+      "usd": 0.022589,
+      "seconds": 10.674,
+      "steps": 2,
+      "tools_used": [
+        {
+          "name": "search_corpus",
+          "status": "ok"
+        }
+      ],
+      "cache": "miss",
+      "stages_ms": {
+        "guard": 0.04,
+        "cache": 0.2,
+        "setup": 1.7,
+        "model": 9894.0,
+        "retrieval": 777.0,
+        "tools": 0.0,
+        "other": 3.0
+      },
+      "pii_masked": {},
+      "guard_flags": [],
+      "fallback": null
+    },
+    "failure_usage": null,
+    "elapsed_s": 10.697441624943167
+  },
+  "trace": {
+    "ts": "2026-12-15T14:36:51.258+00:00",
+    "trace_id": "905d196a5fe14b1f952d39137c9c3bc2",
+    "endpoint": "/ask/stream",
+    "key_id": "77ea7b4d",
+    "team": "security",
+    "http_status": 200,
+    "stop": "answered",
+    "stop_detail": "",
+    "cache": "miss",
+    "model": "gemini:gemini-3.5-flash",
+    "question": "What is CVE-2022-0847?",
+    "answer": "CVE-2022-0847 stems from a flaw in the Linux kernel where the \"flags\" member of the new pipe buffer structure lacks proper initialization in the `copy_page_to_iter_pipe` and `push_pipe` functions. Because it is not properly initialized, the structure member can contain stale values. [data/corpus/cve/CVE-2022-0847.md#1]\n\nThis flaw enables an unprivileged local user to write to pages in the page cache that are backed by read-only files. As a result, the user can escalate their privileges on the system. [data/corpus/cve/CVE-2022-0847.md#1]\n\nThe vulnerability has been assigned a CVSS 3.1 severity score of 7.8 (HIGH). Additionally, it carries a CVSS 2.0 severity score of 7.2, which is also categorized as HIGH. [data/corpus/cve/CVE-2022-0847.md#2]",
+    "tokens_in": 4709,
+    "tokens_out": 1725,
+    "usd": 0.022589,
+    "seconds": 10.674,
+    "stages": [
+      {
+        "name": "guard",
+        "ms": 0.04
+      },
+      {
+        "name": "cache",
+        "ms": 0.2
+      },
+      {
+        "name": "setup",
+        "ms": 1.7
+      },
+      {
+        "name": "retrieval",
+        "ms": 777.0
+      },
+      {
+        "name": "model",
+        "ms": 9894.0
+      },
+      {
+        "name": "tools",
+        "ms": 0.0
+      },
+      {
+        "name": "other",
+        "ms": 3.0
+      }
+    ],
+    "model_calls": [
+      {
+        "ms": 1933.0,
+        "tokens_in": 3035,
+        "tokens_out": 168
+      },
+      {
+        "ms": 7961.0,
+        "tokens_in": 1674,
+        "tokens_out": 1557
+      }
+    ],
+    "tools": [
+      {
+        "name": "search_corpus",
+        "status": "ok",
+        "ms": 777
+      }
+    ],
+    "pii_masked": {},
+    "guard_flags": [],
+    "fallback": null,
+    "faults_fired": 0
+  }
+}
