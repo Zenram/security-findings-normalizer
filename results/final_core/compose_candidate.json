@@ -1,0 +1,136 @@
+{
+  "base": "f55aabf43dacf2a1600899717494bacb326c4946",
+  "overlays_sha256": {
+    "src/agent/llm.py": "fa89058aabe573a06f677950867a68bab4a2934cac68095427d026e37bc8f9ce",
+    "src/agent/loop.py": "046c23164c7a9170a54416de46298111db0e2d438bd3a1d07498184fdd9ce4ea",
+    "src/service/app.py": "3c9c8fed4535d6df48ad04efed07fae7601d47a3537739a85df099b525a891aa",
+    "src/service/models.py": "3bd8571c93ee332d19b8fe7d148eb84ec9bf1e1f8db22335e6f6ea9c9e4abf8e",
+    "src/service/streaming.py": "92b3ff93a5b30847739d8690ccf6310b5369ed2c7e930275eac57be88bb4377d"
+  },
+  "startup_seconds": 100.073,
+  "profile": "fake",
+  "redis": "real",
+  "checks": {
+    "without_key": 401,
+    "cache": [
+      "miss",
+      "hit"
+    ],
+    "job_other_caller": 404,
+    "job": "done",
+    "fake_stream_events": [
+      "start",
+      "stage",
+      "stage",
+      "answer",
+      "done"
+    ],
+    "rate_limit": {
+      "status": 429,
+      "retry_after": "60"
+    },
+    "trace": {
+      "ts": "2026-12-15T13:58:06.491+00:00",
+      "trace_id": "bb462828a9374a8babb7783080ddaa78",
+      "endpoint": "/ask",
+      "key_id": "876c911b",
+      "team": "security",
+      "http_status": 200,
+      "stop": "answered",
+      "stop_detail": "",
+      "cache": "miss",
+      "model": "fake:service-smoke",
+      "question": "Review cadence",
+      "answer": "[fake model] The service is wired correctly; this is not a real answer.",
+      "tokens_in": 10,
+      "tokens_out": 10,
+      "usd": 0.0,
+      "seconds": 0.0,
+      "stages": [
+        {
+          "name": "guard",
+          "ms": 0.1
+        },
+        {
+          "name": "cache",
+          "ms": 0.8
+        },
+        {
+          "name": "setup",
+          "ms": 2.0
+        },
+        {
+          "name": "retrieval",
+          "ms": 0.0
+        },
+        {
+          "name": "model",
+          "ms": 0.0
+        },
+        {
+          "name": "tools",
+          "ms": 0.0
+        },
+        {
+          "name": "other",
+          "ms": 0.0
+        }
+      ],
+      "model_calls": [
+        {
+          "ms": 0.0,
+          "tokens_in": 10,
+          "tokens_out": 10
+        }
+      ],
+      "tools": [],
+      "pii_masked": {},
+      "guard_flags": [],
+      "fallback": null,
+      "faults_fired": 0
+    },
+    "fallback": [
+      {
+        "trace_id": "b4cb8c2d673e46eeaf45ccc898902bc8",
+        "cache": "miss",
+        "fallback": {
+          "notice": "Degraded mode: fake:service-smoke (unavailable) failed. This answer comes from the backup model fake:backup, which can be slower or less accurate than the primary model. It is not cached.",
+          "failed": [
+            {
+              "model": "fake:service-smoke",
+              "reason": "unavailable"
+            }
+          ],
+          "answered_by": "fake:backup"
+        }
+      },
+      {
+        "trace_id": "64c54d9593e6499e86146b983c57ca3c",
+        "cache": "miss",
+        "fallback": {
+          "notice": "Degraded mode: fake:service-smoke (unavailable) failed. This answer comes from the backup model fake:backup, which can be slower or less accurate than the primary model. It is not cached.",
+          "failed": [
+            {
+              "model": "fake:service-smoke",
+              "reason": "unavailable"
+            }
+          ],
+          "answered_by": "fake:backup"
+        }
+      }
+    ],
+    "alerts": [
+      {
+        "name": "provider_errors_high",
+        "firing": true,
+        "detail": "2 of 2 model requests had a primary model failure (100%) in the last 300 s (alert at 20% with at least 2 requests)"
+      },
+      {
+        "name": "budget_near_limit:876c911b",
+        "firing": false,
+        "detail": "API key 876c911b has used 0% of its daily token budget (alert at 80%)"
+      }
+    ],
+    "alert_log": "[2026-12-15 13:58:18] ERROR service: ALERT provider_errors_high FIRING: 2 of 2 model requests had a primary model failure (100%) in the last 300 s (alert at 20% with at least 2 requests). Notify: on-call engineer. Action: open the provider status page, then `grep -E 'model fallback|model provider failed' errors.log` (rate_limit = quota or too many calls, unavailable/timeout = provider outage); answers come from a backup model (slower or weaker, see `fallback` in the response) or, if every tier failed, clients get 503 + Retry-After"
+  }
+}

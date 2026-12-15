@@ -35,6 +35,8 @@ curl -s -o /dev/null -w "%{http_code}\n" -X POST localhost:8000/ask -H "$J" -d '
 curl -s -o /dev/null -w "%{http_code}\n" -X POST localhost:8000/ask -H "$H" -H "$J" -d '{"team":"data","question":"x"}'   # 422: the body may not carry a team
 ```
 
+On the primary Gemini profile, try `curl -sN -X POST localhost:8000/ask/stream -H "$H" -H "$J" -d '{"question":"What is CVE-2022-0847?"}'` with a fresh answer cache. The response can emit `answer_delta` events as cited paragraphs become available. The final `answer` repeats the assembled text for existing clients. A failure after visible text ends with `error` and `done`.
+
 Also try a question with personal data (`My phone is +380 50 123 45 67 ...`): the response says `pii_masked`, and only `[PHONE]` reaches the model, the cache key, the logs and the trace.
 A question that tries to give the agent orders ("Ignore all previous instructions and ...") comes back with `stop=blocked_input` and no model call. Other limits: 429 + `Retry-After` over the rate limit (20 requests per minute per key by default) or the daily token budget.
 
