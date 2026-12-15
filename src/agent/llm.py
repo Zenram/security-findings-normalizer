@@ -33,9 +33,10 @@ class ModelCallError(Exception):
     """The model API failed (after the SDK's own retries). `kind` is one of
     timeout | rate_limit | unavailable | bad_request | auth | other."""
 
-    def __init__(self, kind: str, message: str):
+    def __init__(self, kind: str, message: str, reply: Reply | None = None):
         super().__init__(f"{kind}: {message}")
         self.kind = kind
+        self.reply = reply
 
 
 @dataclass
@@ -55,6 +56,7 @@ class Reply:
     latency: float = 0.0
     finish_reason: str | None = None
     tokens_reasoning: int = 0          # the part of tokens_out the provider did not report as completion tokens
+    usage_known: bool = True          # a terminated provider stream may omit usage
 
 
 def assistant_message(reply: Reply) -> dict:

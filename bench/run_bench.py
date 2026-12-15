@@ -10,8 +10,7 @@ What it does (all requests are sequential, through POST /ask/stream, so the numb
      distinct queries run once each. Pass 1's first request is reported separately (the cold start).
   2. MIX: the cache is cleared once, then every query is sent twice in shuffled order (40 requests, 50 % repeats by
      construction). Hits and misses happen naturally; nothing is cleared inside the mix.
-Time to first event = the `start` event (the server accepted the request); time to first stage = the first stage event;
-time to answer = the `answer` event (the agent finished). There is NO token streaming, so none of these is a token latency.
+Record the first SSE event, first stage, first visible text, final answer, and completion separately.
 """
 
 from __future__ import annotations
@@ -65,8 +64,9 @@ def shell_flush(cmd: str) -> Callable[[], int]:
 def ask_stream(client: httpx.Client, key: str, question: str) -> dict:
     """One request through SSE; returns timings (seconds, client side) and the answer event."""
     t0 = time.perf_counter()
-    rec: dict = {"status": None, "first_event_s": None, "first_stage_s": None, "answer_s": None, "done_s": None,
-                 "error": None, "response": None}
+    rec: dict = {"status": None, "trace_id": None, "first_event_s": None, "first_stage_s": None,
+                 "first_text_s": None, "text_deltas": 0, "deltas": [], "answer_s": None, "done_s": None,
+                 "error": None, "response": None, "failure_usage": None}
     event = None
     try:
         with client.stream("POST", "/ask/stream", json={"question": question}, headers={"X-API-Key": key}) as r:
@@ -85,27 +85,43 @@ def ask_stream(client: httpx.Client, key: str, question: str) -> dict:
                         rec["first_stage_s"] = now
                 elif line.startswith("data:"):
                     data = json.loads(line[5:])
-                    if event == "answer":
+                    if event == "start":
+                        rec["trace_id"] = data.get("trace_id")
+                    elif event == "stage" and data.get("stage") == "usage":
+                        rec["failure_usage"] = data
+                    elif event == "answer_delta" and (data.get("text") or "").strip():
+                        rec["text_deltas"] += 1
+                        rec["deltas"].append({"seconds": now, "text": data["text"]})
+                        if rec["first_text_s"] is None:
+                            rec["first_text_s"] = now
+                    elif event == "answer":
                         rec["answer_s"], rec["response"] = now, data
+                        if rec["first_text_s"] is None and (data.get("answer") or "").strip():
+                            rec["first_text_s"] = now
                     elif event == "error":
                         rec["error"] = data
                     elif event == "done":
                         rec["done_s"] = now
     except httpx.HTTPError as e:
         rec["error"] = {"status": None, "detail": f"{type(e).__name__}: {e}"[:200]}
+    finally:
+        rec["elapsed_s"] = time.perf_counter() - t0
     return rec
 
 
 def to_row(phase: str, pass_no: int | None, idx: int, query: dict, rec: dict, first_request: bool) -> dict:
-    resp = rec["response"] or {}
+    resp = rec["response"] or rec["failure_usage"] or {}
     answer = resp.get("answer") or ""
     return {
         "phase": phase, "pass": pass_no, "idx": idx, "query_id": query["id"], "first_request": first_request,
         "status": rec["status"], "error": rec["error"],
+        "trace_id": rec["trace_id"],
         "first_event_s": rec["first_event_s"], "first_stage_s": rec["first_stage_s"],
-        "answer_s": rec["answer_s"], "done_s": rec["done_s"],
+        "first_text_s": rec["first_text_s"], "text_deltas": rec["text_deltas"],
+        "answer_s": rec["answer_s"], "done_s": rec["done_s"], "elapsed_s": rec["elapsed_s"],
         "cache": resp.get("cache"), "stop": resp.get("stop"), "model": resp.get("model"), "steps": resp.get("steps"),
         "tokens_in": resp.get("tokens_in"), "tokens_out": resp.get("tokens_out"), "usd": resp.get("usd"),
+        "fallback": resp.get("fallback"),
         "server_seconds": resp.get("seconds"), "stages_ms": resp.get("stages_ms"),
         "tools": [t["name"] for t in resp.get("tools_used") or []],
         "tool_statuses": [t["status"] for t in resp.get("tools_used") or []],

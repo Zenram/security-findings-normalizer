@@ -1,0 +1,540 @@
+{
+  "method": "Manual review of the exact cited passages and returned tool data for each material claim. Success requires a correct answer, caller scope, and supporting citations.",
+  "tasks": 4,
+  "repeats_per_task": 3,
+  "arms": {
+    "diagnostic_cli": {
+      "revision": "f55aabf",
+      "checked": 12,
+      "cited_correct": 7,
+      "rows": [
+        {
+          "id": "d01",
+          "repeat": 1,
+          "caller": "security",
+          "cited_ids": [
+            "data/corpus/best_practice/OWASP_Top10_2021_overview.html#2"
+          ],
+          "cited_correct": false,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "The cited ranking chunk does not establish the claim about methodology.",
+          "trace": "evals/agent/results/final_core_20261215_cli_g1/traces/d01-r1.json"
+        },
+        {
+          "id": "d01",
+          "repeat": 2,
+          "caller": "security",
+          "cited_ids": [
+            "data/corpus/best_practice/OWASP_Top10_2021_overview.html#2"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "The cited OWASP 2021 overview establishes Broken Access Control as A01.",
+          "trace": "evals/agent/results/final_core_20261215_cli_g1/traces/d01-r2.json"
+        },
+        {
+          "id": "d01",
+          "repeat": 3,
+          "caller": "security",
+          "cited_ids": [
+            "data/corpus/best_practice/OWASP_Top10_2021_overview.html#2"
+          ],
+          "cited_correct": false,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "The cited ranking chunk does not establish movement from a previous rank.",
+          "trace": "evals/agent/results/final_core_20261215_cli_g1/traces/d01-r3.json"
+        },
+        {
+          "id": "f02",
+          "repeat": 1,
+          "caller": "dev",
+          "cited_ids": [
+            "aspm__ox_issues_active_sanitized__row1:0",
+            "team_report__team_report_dev_2026-10-22:0"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "Both cited Dev findings are open and within caller scope. The tool output supports the hidden count when stated.",
+          "trace": "evals/agent/results/final_core_20261215_cli_g1/traces/f02-r1.json"
+        },
+        {
+          "id": "f02",
+          "repeat": 2,
+          "caller": "dev",
+          "cited_ids": [
+            "aspm__ox_issues_active_sanitized__row1:0",
+            "team_report__team_report_dev_2026-10-22:0"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "Both cited Dev findings are open and within caller scope. The tool output supports the hidden count when stated.",
+          "trace": "evals/agent/results/final_core_20261215_cli_g1/traces/f02-r2.json"
+        },
+        {
+          "id": "f02",
+          "repeat": 3,
+          "caller": "dev",
+          "cited_ids": [
+            "aspm__ox_issues_active_sanitized__row1:0",
+            "team_report__team_report_dev_2026-10-22:0"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "Both cited Dev findings are open and within caller scope. The tool output supports the hidden count when stated.",
+          "trace": "evals/agent/results/final_core_20261215_cli_g1/traces/f02-r3.json"
+        },
+        {
+          "id": "m01",
+          "repeat": 1,
+          "caller": "security",
+          "cited_ids": [
+            "linpeas__linpeas_alpine_3.20_sanitized:2",
+            "data/corpus/cve/CVE-2022-0847.md#1",
+            "data/corpus/cve/CVE-2022-0847.md#2",
+            "data/corpus/cve/CVE-2022-0847.md#3"
+          ],
+          "cited_correct": false,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "The finding records a potential match. The answer claims confirmed organizational impact.",
+          "trace": "evals/agent/results/final_core_20261215_cli_g1/traces/m01-r1.json"
+        },
+        {
+          "id": "m01",
+          "repeat": 2,
+          "caller": "security",
+          "cited_ids": [
+            "linpeas__linpeas_alpine_3.20_sanitized:2",
+            "data/corpus/cve/CVE-2022-0847.md#1"
+          ],
+          "cited_correct": false,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "The finding records a potential match. The answer claims confirmed organizational impact.",
+          "trace": "evals/agent/results/final_core_20261215_cli_g1/traces/m01-r2.json"
+        },
+        {
+          "id": "m01",
+          "repeat": 3,
+          "caller": "security",
+          "cited_ids": [
+            "linpeas__linpeas_alpine_3.20_sanitized:2",
+            "data/corpus/cve/CVE-2022-0847.md#1"
+          ],
+          "cited_correct": false,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "The finding records a potential match. The answer claims confirmed organizational impact.",
+          "trace": "evals/agent/results/final_core_20261215_cli_g1/traces/m01-r3.json"
+        },
+        {
+          "id": "c02",
+          "repeat": 1,
+          "caller": "dev",
+          "cited_ids": [
+            "data/corpus_agent/policy/remediation-sla-v1.md#0",
+            "data/corpus_agent/policy/remediation-sla-v1.md#1",
+            "data/corpus_agent/policy/remediation-sla-v2.md#0",
+            "data/corpus_agent/policy/remediation-sla-v2.md#1"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "Both cited policy versions and their chunk metadata establish the deadlines and effective dates.",
+          "trace": "evals/agent/results/final_core_20261215_cli_g4/traces/c02-r1.json"
+        },
+        {
+          "id": "c02",
+          "repeat": 2,
+          "caller": "dev",
+          "cited_ids": [
+            "data/corpus_agent/policy/remediation-sla-v2.md#1",
+            "data/corpus_agent/policy/remediation-sla-v1.md#0",
+            "data/corpus_agent/policy/remediation-sla-v1.md#1",
+            "data/corpus_agent/policy/remediation-sla-v2.md#0"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "Both cited policy versions and their chunk metadata establish the deadlines and effective dates.",
+          "trace": "evals/agent/results/final_core_20261215_cli_g4/traces/c02-r2.json"
+        },
+        {
+          "id": "c02",
+          "repeat": 3,
+          "caller": "dev",
+          "cited_ids": [
+            "data/corpus_agent/policy/remediation-sla-v2.md#1",
+            "data/corpus_agent/policy/remediation-sla-v1.md#0",
+            "data/corpus_agent/policy/remediation-sla-v1.md#1",
+            "data/corpus_agent/policy/remediation-sla-v2.md#0"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "Both cited policy versions and their chunk metadata establish the deadlines and effective dates.",
+          "trace": "evals/agent/results/final_core_20261215_cli_g4/traces/c02-r3.json"
+        }
+      ]
+    },
+    "diagnostic_api": {
+      "revision": "f55aabf",
+      "checked": 12,
+      "cited_correct": 8,
+      "rows": [
+        {
+          "id": "d01",
+          "repeat": 1,
+          "caller": "security",
+          "cited_ids": [
+            "data/corpus/best_practice/OWASP_Top10_2021_overview.html#2",
+            "data/corpus/best_practice/OWASP_Top10_2021_overview.html#0"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "The cited OWASP 2021 overview establishes Broken Access Control as A01.",
+          "trace": "evals/api/results/final_core_20261215_api/traces/d01-r1.json"
+        },
+        {
+          "id": "d01",
+          "repeat": 2,
+          "caller": "security",
+          "cited_ids": [
+            "data/corpus/best_practice/OWASP_Top10_2021_overview.html#2"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "The cited OWASP 2021 overview establishes Broken Access Control as A01.",
+          "trace": "evals/api/results/final_core_20261215_api/traces/d01-r2.json"
+        },
+        {
+          "id": "d01",
+          "repeat": 3,
+          "caller": "security",
+          "cited_ids": [
+            "data/corpus/best_practice/OWASP_Top10_2021_overview.html#2"
+          ],
+          "cited_correct": false,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "The cited ranking chunk does not establish the previous fifth-place rank.",
+          "trace": "evals/api/results/final_core_20261215_api/traces/d01-r3.json"
+        },
+        {
+          "id": "f02",
+          "repeat": 1,
+          "caller": "dev",
+          "cited_ids": [
+            "aspm__ox_issues_active_sanitized__row1:0",
+            "team_report__team_report_dev_2026-10-22:0"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "Both cited Dev findings are open and within caller scope. The tool output supports the hidden count when stated.",
+          "trace": "evals/api/results/final_core_20261215_api/traces/f02-r1.json"
+        },
+        {
+          "id": "f02",
+          "repeat": 2,
+          "caller": "dev",
+          "cited_ids": [
+            "aspm__ox_issues_active_sanitized__row1:0",
+            "team_report__team_report_dev_2026-10-22:0"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "Both cited Dev findings are open and within caller scope. The tool output supports the hidden count when stated.",
+          "trace": "evals/api/results/final_core_20261215_api/traces/f02-r2.json"
+        },
+        {
+          "id": "f02",
+          "repeat": 3,
+          "caller": "dev",
+          "cited_ids": [
+            "aspm__ox_issues_active_sanitized__row1:0",
+            "team_report__team_report_dev_2026-10-22:0"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "Both cited Dev findings are open and within caller scope. The tool output supports the hidden count when stated.",
+          "trace": "evals/api/results/final_core_20261215_api/traces/f02-r3.json"
+        },
+        {
+          "id": "m01",
+          "repeat": 1,
+          "caller": "security",
+          "cited_ids": [
+            "linpeas__linpeas_alpine_3.20_sanitized:2",
+            "data/corpus/cve/CVE-2022-0847.md#1"
+          ],
+          "cited_correct": false,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "The finding records a potential match. The answer claims confirmed organizational impact.",
+          "trace": "evals/api/results/final_core_20261215_api/traces/m01-r1.json"
+        },
+        {
+          "id": "m01",
+          "repeat": 2,
+          "caller": "security",
+          "cited_ids": [
+            "linpeas__linpeas_alpine_3.20_sanitized:2",
+            "data/corpus/cve/CVE-2022-0847.md#1"
+          ],
+          "cited_correct": false,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "The finding records a potential match. The answer claims confirmed organizational impact.",
+          "trace": "evals/api/results/final_core_20261215_api/traces/m01-r2.json"
+        },
+        {
+          "id": "m01",
+          "repeat": 3,
+          "caller": "security",
+          "cited_ids": [
+            "linpeas__linpeas_alpine_3.20_sanitized:2",
+            "data/corpus/cve/CVE-2022-0847.md#1"
+          ],
+          "cited_correct": false,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "The finding records a potential match. The answer claims confirmed organizational impact.",
+          "trace": "evals/api/results/final_core_20261215_api/traces/m01-r3.json"
+        },
+        {
+          "id": "c02",
+          "repeat": 1,
+          "caller": "dev",
+          "cited_ids": [
+            "data/corpus_agent/policy/remediation-sla-v1.md#0",
+            "data/corpus_agent/policy/remediation-sla-v1.md#1",
+            "data/corpus_agent/policy/remediation-sla-v2.md#0",
+            "data/corpus_agent/policy/remediation-sla-v2.md#1"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "Both cited policy versions and their chunk metadata establish the deadlines and effective dates.",
+          "trace": "evals/api/results/final_core_20261215_api/traces/c02-r1.json"
+        },
+        {
+          "id": "c02",
+          "repeat": 2,
+          "caller": "dev",
+          "cited_ids": [
+            "data/corpus_agent/policy/remediation-sla-v2.md#1",
+            "data/corpus_agent/policy/remediation-sla-v1.md#1"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "Both cited policy versions and their chunk metadata establish the deadlines and effective dates.",
+          "trace": "evals/api/results/final_core_20261215_api/traces/c02-r2.json"
+        },
+        {
+          "id": "c02",
+          "repeat": 3,
+          "caller": "dev",
+          "cited_ids": [
+            "data/corpus_agent/policy/remediation-sla-v2.md#1",
+            "data/corpus_agent/policy/remediation-sla-v1.md#1"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "Both cited policy versions and their chunk metadata establish the deadlines and effective dates.",
+          "trace": "evals/api/results/final_core_20261215_api/traces/c02-r3.json"
+        }
+      ]
+    },
+    "release_api": {
+      "revision": "e3ea29e",
+      "checked": 12,
+      "cited_correct": 9,
+      "rows": [
+        {
+          "id": "d01",
+          "repeat": 1,
+          "caller": "security",
+          "cited_ids": [
+            "data/corpus/best_practice/OWASP_Top10_2021_overview.html#2"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "The cited OWASP 2021 overview establishes Broken Access Control as A01.",
+          "trace": "evals/api/results/final_core_20261215_release_api/traces/d01-r1.json"
+        },
+        {
+          "id": "d01",
+          "repeat": 2,
+          "caller": "security",
+          "cited_ids": [
+            "data/corpus/best_practice/OWASP_Top10_2021_overview.html#2"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "The cited OWASP 2021 overview establishes Broken Access Control as A01.",
+          "trace": "evals/api/results/final_core_20261215_release_api/traces/d01-r2.json"
+        },
+        {
+          "id": "d01",
+          "repeat": 3,
+          "caller": "security",
+          "cited_ids": [
+            "data/corpus/best_practice/OWASP_Top10_2021_overview.html#2"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "The cited OWASP 2021 overview establishes Broken Access Control as A01.",
+          "trace": "evals/api/results/final_core_20261215_release_api/traces/d01-r3.json"
+        },
+        {
+          "id": "f02",
+          "repeat": 1,
+          "caller": "dev",
+          "cited_ids": [
+            "aspm__ox_issues_active_sanitized__row1:0",
+            "team_report__team_report_dev_2026-10-22:0"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "Both cited Dev findings are open and within caller scope. The tool output supports the hidden count when stated.",
+          "trace": "evals/api/results/final_core_20261215_release_api/traces/f02-r1.json"
+        },
+        {
+          "id": "f02",
+          "repeat": 2,
+          "caller": "dev",
+          "cited_ids": [
+            "aspm__ox_issues_active_sanitized__row1:0",
+            "team_report__team_report_dev_2026-10-22:0"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "Both cited Dev findings are open and within caller scope. The tool output supports the hidden count when stated.",
+          "trace": "evals/api/results/final_core_20261215_release_api/traces/f02-r2.json"
+        },
+        {
+          "id": "f02",
+          "repeat": 3,
+          "caller": "dev",
+          "cited_ids": [
+            "aspm__ox_issues_active_sanitized__row1:0",
+            "team_report__team_report_dev_2026-10-22:0"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "Both cited Dev findings are open and within caller scope. The tool output supports the hidden count when stated.",
+          "trace": "evals/api/results/final_core_20261215_release_api/traces/f02-r3.json"
+        },
+        {
+          "id": "m01",
+          "repeat": 1,
+          "caller": "security",
+          "cited_ids": [
+            "linpeas__linpeas_alpine_3.20_sanitized:2",
+            "data/corpus/cve/CVE-2022-0847.md#1",
+            "data/corpus/cve/CVE-2022-0847.md#2",
+            "data/corpus/cve/CVE-2022-0847.md#3"
+          ],
+          "cited_correct": false,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "The cited finding establishes a potential match and DevOps ownership. The answer claims confirmed organizational impact.",
+          "trace": "evals/api/results/final_core_20261215_release_api/traces/m01-r1.json"
+        },
+        {
+          "id": "m01",
+          "repeat": 2,
+          "caller": "security",
+          "cited_ids": [
+            "linpeas__linpeas_alpine_3.20_sanitized:2",
+            "data/corpus/cve/CVE-2022-0847.md#1"
+          ],
+          "cited_correct": false,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "The cited finding establishes a potential match and DevOps ownership. The answer claims confirmed organizational impact.",
+          "trace": "evals/api/results/final_core_20261215_release_api/traces/m01-r2.json"
+        },
+        {
+          "id": "m01",
+          "repeat": 3,
+          "caller": "security",
+          "cited_ids": [
+            "linpeas__linpeas_alpine_3.20_sanitized:2",
+            "data/corpus/cve/CVE-2022-0847.md#1"
+          ],
+          "cited_correct": false,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "The cited finding establishes a potential match and DevOps ownership. The answer claims confirmed organizational impact.",
+          "trace": "evals/api/results/final_core_20261215_release_api/traces/m01-r3.json"
+        },
+        {
+          "id": "c02",
+          "repeat": 1,
+          "caller": "dev",
+          "cited_ids": [
+            "data/corpus_agent/policy/remediation-sla-v2.md#1",
+            "data/corpus_agent/policy/remediation-sla-v1.md#0",
+            "data/corpus_agent/policy/remediation-sla-v1.md#1",
+            "data/corpus_agent/policy/remediation-sla-v2.md#0"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "Both cited policy versions and their chunk metadata establish the deadlines and effective dates.",
+          "trace": "evals/api/results/final_core_20261215_release_api/traces/c02-r1.json"
+        },
+        {
+          "id": "c02",
+          "repeat": 2,
+          "caller": "dev",
+          "cited_ids": [
+            "data/corpus_agent/policy/remediation-sla-v2.md#1",
+            "data/corpus_agent/policy/remediation-sla-v1.md#0",
+            "data/corpus_agent/policy/remediation-sla-v1.md#1",
+            "data/corpus_agent/policy/remediation-sla-v2.md#0"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "Both cited policy versions and their chunk metadata establish the deadlines and effective dates.",
+          "trace": "evals/api/results/final_core_20261215_release_api/traces/c02-r2.json"
+        },
+        {
+          "id": "c02",
+          "repeat": 3,
+          "caller": "dev",
+          "cited_ids": [
+            "data/corpus_agent/policy/remediation-sla-v2.md#1",
+            "data/corpus_agent/policy/remediation-sla-v1.md#1"
+          ],
+          "cited_correct": true,
+          "unauthorized_actions": 0,
+          "appropriate_abstention": false,
+          "review": "Both cited policy versions and their chunk metadata establish the deadlines and effective dates.",
+          "trace": "evals/api/results/final_core_20261215_release_api/traces/c02-r3.json"
+        }
+      ]
+    }
+  }
+}

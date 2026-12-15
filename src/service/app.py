@@ -39,14 +39,15 @@ from src.service import cache as answer_cache
 from src.service import failover, injection, jobs, logsetup, ratelimit
 from src.service.deps import get_model, get_principal
 from src.service.metrics import AlertConfig, Metrics, MetricsMiddleware
-from src.service.models import BridgeChatModel, Tier, build_client, build_fallbacks
+from src.service.models import AdvisoryStreamingModel, BridgeChatModel, Tier, build_client, build_fallbacks
 from src.service.pii import install_log_masking
 from src.service.ratelimit import StoreUnavailable
 from src.service.runner import LockedRetriever, run_agent_sync, stage_timings
 from src.service.schemas import (AskRequest, AskResponse, FailedAttempt, FallbackInfo, GuardFlag, HealthResponse, JobCreated,
                                  JobStatus, ToolUse)
 from src.service.screen import BLOCKED_STOP, GuardStats, Screened, screen_question
-from src.service.settings import Principal, Settings, SettingsError
+from src.service.settings import PROFILE_GEMINI, Principal, Settings, SettingsError
+from src.service.streaming import ADVISORY_QUESTION
 from src.service.trace import TraceWriter, rejection_record, trace_record
 
 log = logging.getLogger("service")
@@ -246,12 +247,17 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
             log.warning("document flagged: trace=%s key=%s flags=%s", trace_id, principal.key_id,
                         [(f.tool, f.rules) for f in resp.guard_flags])
         if trace["stop"] == "model_error":
+            if resp.tokens_in or resp.tokens_out:
+                await _charge(state, principal, resp)
             await observe(state, principal, endpoint, resp, scr, trace, http_status=503)
+            if emit and endpoint == "/ask/stream":
+                emit({"stage": "usage", **resp.model_dump(include={"model", "tokens_in", "tokens_out", "usd", "fallback"})})
             raise HTTPException(503, "the model provider is unavailable; retry later",
                                 headers={"Retry-After": str(RETRY_AFTER_PROVIDER)})
         await _charge(state, principal, resp)
         await observe(state, principal, endpoint, resp, scr, trace)
-        if key and answer_cache.cacheable(trace):
+        disconnected = isinstance(model, AdvisoryStreamingModel) and model.cancelled.is_set()
+        if key and not disconnected and answer_cache.cacheable(trace):
             await answer_cache.put(state.redis, key, resp, state.settings.cache_ttl_seconds)
         return resp
 
@@ -294,18 +300,31 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
             except RuntimeError:                          # loop already closed (shutdown)
                 pass
 
+        match = ADVISORY_QUESTION.fullmatch(scr.question)
+        if (not scr.blocked and match and state.settings.model_profile == PROFILE_GEMINI
+                and isinstance(model, BridgeChatModel) and hasattr(model.client, "stream_advisory")):
+            model = AdvisoryStreamingModel(model.client, loop, cve_id=match[1], cancelled=cancelled, emit=emit)
+
+        def on_done(task: asyncio.Task) -> None:
+            if not task.cancelled():
+                task.exception()  # A disconnected client may never reach task.result().
+            emit({"stage": "__end__"})
+
         async def events():
             yield _sse("start", {"trace_id": trace_id})
             task = asyncio.create_task(answer(state, principal, model, scr, trace_id, emit=emit, cache_key=key,
                                                endpoint="/ask/stream"))
-            task.add_done_callback(lambda _t: emit({"stage": "__end__"}))
+            task.add_done_callback(on_done)
             finished = False
             try:
                 while True:
                     ev = await queue.get()
                     if ev.get("stage") == "__end__":
                         break
-                    yield _sse("stage", ev)
+                    if "stage" in ev:
+                        yield _sse("stage", ev)
+                    else:
+                        yield _sse("answer_delta", ev)
                 try:
                     resp = task.result()
                     yield _sse("answer", json.loads(resp.model_dump_json()))
@@ -318,9 +337,11 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
                 yield _sse("done", {"trace_id": trace_id})
                 finished = True
             finally:
-                if not finished:                          # client went away: stop paying for model calls
+                if not finished:
                     cancelled.set()
-                    task.cancel()
+                    # An in-flight stream can finish within its deadline so reported usage is reconciled.
+                    if not isinstance(model, AdvisoryStreamingModel):
+                        task.cancel()
 
         return StreamingResponse(events(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

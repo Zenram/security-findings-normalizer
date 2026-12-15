@@ -1,0 +1,18 @@
+{
+  "git_head": "e3ea29e",
+  "started_at": "2026-12-15T14:51:23.863234+00:00",
+  "max_usd": 0.5,
+  "question_ids": [
+    "d01",
+    "k01",
+    "m01",
+    "a02",
+    "f02",
+    "c02"
+  ],
+  "health": {
+    "status": "ok",
+    "redis": "ok",
+    "model_profile": "gemini"
+  }
+}

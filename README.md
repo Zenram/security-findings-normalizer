@@ -285,13 +285,19 @@ Endpoints (the key goes in the header `X-API-Key`; the key decides team and user
 |---|---|---|
 | `GET /health` | no | Health check: `{"status":"ok","redis":"ok","model_profile":"..."}`. |
 | `POST /ask` | yes | JSON answer. |
-| `POST /ask/stream` | yes | SSE: `start`, stage events, `answer`, `done`. |
+| `POST /ask/stream` | yes | SSE with `start`, stage events, optional `answer_delta` text, final `answer` or `error`, and `done`. |
 | `POST /jobs` | yes | Starts a background job: 202 + `job_id`. |
 | `GET /jobs/{id}` | yes | Job status (only with the key that made the job). |
 | `GET /metrics` | yes | Latency, traffic, errors and saturation as JSON. |
 
 Error codes: 401 bad key, 422 bad body, 429 over the rate limit or the daily token budget (`Retry-After`), 503 when every model tier or Redis is unreachable (see "Failover").
 Tests (offline, no key): `.venv/bin/python -m pytest -q`; CI runs them on every push.
+
+### Try incremental answer text
+
+Send `{"question":"What is CVE-2022-0847?"}` to `/ask/stream` with the primary Gemini profile and an empty answer cache. The agent retrieves the public advisory through its normal tool path. A tool-free model call generates the answer. Each `answer_delta` contains a complete paragraph whose cited IDs came from that advisory. Concatenate its `text` values to get the text in the final `answer` event. [Service quickstart](QUICKSTART_PART4.md)
+
+Cache hits, blocked requests, fallback answers, and other questions use the buffered path. A provider failure after visible text yields `error` and `done`. The partial text is ineligible for caching. On disconnect, an in-flight stream can finish within its deadline so the service can reconcile reported usage.
 
 ### Architecture (layers)
 
@@ -439,12 +445,12 @@ Saved runs (`results/observability/failover_*`, see its README): backup answers,
 
 ### Not built (Part 4)
 
-**Known open item (to be settled in the final check before 17 December, before the course project is finished):** the Part 3 agent suite run through the API path scores 0.9524 (N=3) against its 0.97 gate, with 0 unauthorized actions; the three failing tasks (`fa04`, `k01`, `x02`) are explained in `REPORT_PART4.md` (Step 2, "Evals gate on the final code"). The cache step itself is backed by identical answers on all 20 cache hits and the unchanged Part 2 RAG gate.
+**Historical Part 4 results.** The in-process API gate scored 80/84 with zero unauthorized actions. The [Part 4 report](REPORT_PART4.md) records the four failed runs and the cache checks. The [final report](REPORT.md) tracks the current diagnostic and release evidence.
 
 Not built:
 - a stale copy of an expired answer (as the last fallback);
 - `/approve` for pending actions;
-- token-level streaming;
+- token-by-token streaming and incremental text for questions beyond the documented public advisory path;
 - a queue with a worker;
 - MCP over the API;
 - multi-worker (counters and the retriever lock are per process);

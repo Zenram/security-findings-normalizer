@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 import fakeredis
+import httpx
 import pytest
 
 import bench.report as report
@@ -65,12 +66,32 @@ def test_every_row_has_timings_and_a_miss_has_all_stages_a_hit_only_the_cache(tm
     rows, _ = run_bench(tmp_path, n=2, passes=1)
     for r in rows:
         assert r["status"] == 200 and r["first_event_s"] <= r["answer_s"] <= r["done_s"]
+        assert r["text_deltas"] == 0 and r["first_text_s"] == r["answer_s"]
     miss = next(r for r in rows if r["cache"] == "miss")
     hit = next(r for r in rows if r["cache"] == "hit")
     assert miss["tool_statuses"] == [] and miss["tools"] == []
     assert set(miss["stages_ms"]) == set(report.STAGES) | {"guard"} and set(hit["stages_ms"]) == {"guard", "cache"}
     assert hit["usd"] == 0.0 and hit["tokens_in"] == 0 and hit["answer_sha"] == next(
         r for r in rows if r["phase"] == "mix" and r["query_id"] == hit["query_id"])["answer_sha"]
+
+
+def test_first_visible_text_is_measured_from_the_first_nonempty_delta():
+    events = (
+        ("start", {"trace_id": "demo-trace"}),
+        ("stage", {"stage": "model", "status": "start"}),
+        ("answer_delta", {"text": " "}),
+        ("answer_delta", {"text": "First."}),
+        ("answer_delta", {"text": " Second."}),
+        ("answer", {"answer": "First. Second."}),
+        ("done", {"trace_id": "demo-trace"}),
+    )
+    body = "".join(f"event: {event}\ndata: {json.dumps(data)}\n\n" for event, data in events)
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, text=body))
+    with httpx.Client(base_url="http://testserver", transport=transport) as client:
+        rec = bench.ask_stream(client, KEY_SECURITY, "test prompt")
+    assert rec["trace_id"] == "demo-trace"
+    assert rec["text_deltas"] == 2
+    assert rec["first_event_s"] <= rec["first_stage_s"] <= rec["first_text_s"] < rec["answer_s"] <= rec["done_s"]
 
 
 def test_a_429_stops_the_run_with_a_clear_message(tmp_path):
