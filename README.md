@@ -32,8 +32,16 @@ To start the API and Redis with Docker Compose, follow the [service quickstart](
 - **Part 3 (Agent + MCP server, including how to use the MCP server from any MCP client):** see **[QUICKSTART_PART3.md](QUICKSTART_PART3.md)**
 - **Part 4 (Service: start with Docker, try the endpoints, find the logs, see the alerts and the failover, run the checks):** see **[QUICKSTART_PART4.md](QUICKSTART_PART4.md)**; the short version is the [Run section of "Part 4 — Service"](#run-one-command) below
 
-Reports with the measured results, error analysis, and conclusions:
-**[REPORT_PART1.md](REPORT_PART1.md)** · **[REPORT_PART2.md](REPORT_PART2.md)** · **[REPORT_PART3.md](REPORT_PART3.md)** · **[REPORT_PART4.md](REPORT_PART4.md)**
+## Baseline and data to reuse
+
+These historical runs provide the inputs and comparison points for the final evaluation. The manifest records the selected tasks, model settings, and planned run counts. [Final evaluation manifest](evals/api/final_core_manifest.json)
+
+| Part | Saved evidence and how it carries forward |
+|---|---|
+| **1 · Extraction** | The local and paid model comparison used 10 golden documents with 23 labeled findings. A separate run processed 28 unlabeled inputs, for 38 texts total. The committed findings snapshot supplies the normalized scanner record used in the walkthrough above. [Model comparison](REPORT_PART1.md) · [Golden inputs and labels](data/golden/) · [Corpus run](results/corpus_summary.json) · [Findings snapshot](results/corpus/) |
+| **2 · RAG** | Reuse the public corpus and the 23 labeled questions for retrieval and citation checks. The original baseline includes LLM-judge scores. The Part 4 rerun had the judge disabled and matched the baseline on the deterministic checks, with 21 of 23 passing. [Report](REPORT_PART2.md) · [Corpus](data/corpus/) · [Question set](evals/testset.jsonl) · [Judged baseline](evals/baseline.json) · [Rerun with judge disabled](evals/api/results/part2_gate/eval_metrics.json) |
+| **3 · Agent** | The historical CLI run passed 105 of 105 runs across 35 tasks at revision `358e88f`. The paired evaluation uses the 28 tasks that apply to both the CLI and the service. Seven require approval, memory writes, or multi-turn behavior outside the API contract. [Report](REPORT_PART3.md) · [Task definitions](evals/agent/tasks.json) · [CLI results](evals/agent/results/final_code/summary.json) |
+| **4 · Service** | The historical in-process API gate passed 80 of 84 runs with zero unauthorized actions at `d591c43+dirty`. The separate HTTP benchmark at `88de68c` measured 45.4% lower cost than uncached requests, with a 45% hit rate in a 40-request repeat workload. The saved stack demos provide trace, alert, and failover evidence. [Report](REPORT_PART4.md) · [API gate and exclusions](evals/api/results/gate_n3/summary.json) · [HTTP benchmark](bench/results/gemini_2/tables.md) · [Stack demos](results/observability/) |
 
 ## Setup (shared)
 
