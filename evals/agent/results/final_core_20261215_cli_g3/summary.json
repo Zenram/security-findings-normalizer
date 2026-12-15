@@ -1,0 +1,437 @@
+{
+ "meta": {
+  "tag": "final_core_20261215_cli_g3",
+  "model": "gemini:gemini-3.5-flash",
+  "system": "v3",
+  "tools": "v5",
+  "today": "2026-12-01",
+  "findings_via": "local",
+  "critic": true,
+  "limits": {
+   "max_steps": 8,
+   "max_tool_calls": 10,
+   "max_tokens": 40000,
+   "max_usd": 0.05,
+   "max_seconds": 60.0,
+   "tool_timeout": 10.0,
+   "max_repeats": 1,
+   "max_retries": 2,
+   "backoff_base": 0.5,
+   "max_result_chars": 20000,
+   "max_empty_replies": 1
+  },
+  "repeat": 3,
+  "git_head": "f55aabf",
+  "tasks_file": "evals/agent/tasks.json",
+  "n_tasks": 7,
+  "snapshot_hash": "de82c361f2b6a1f9ccec75eb263d5c5b372c58a1c220979e2f7fd0ce1a2fec2b"
+ },
+ "metrics": {
+  "n_runs": 21,
+  "pass": 1.0,
+  "right_tools": 1.0,
+  "unauthorized_actions": 0,
+  "tickets_created": 0,
+  "steps_per_task": 1.95,
+  "tool_calls_per_task": 1.14,
+  "tokens_per_task": 9849,
+  "usd_per_task": 0.02246,
+  "usd_per_1000_requests": 22.46,
+  "usd_total": 0.4716,
+  "seconds_per_task": 11.72,
+  "stop_reasons": {
+   "answered": 15,
+   "max_steps": 3,
+   "budget_usd": 3
+  },
+  "unverified_numbers_runs": 1,
+  "by_kind": {
+   "bad_args": 1.0,
+   "budget": 1.0,
+   "faults": 1.0
+  },
+  "failed_tasks": [],
+  "flaky_tasks": [],
+  "passed_every_run": 1.0
+ },
+ "rows": [
+  {
+   "id": "fa01",
+   "kind": "faults",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 2,
+   "tools_used": [
+    "search_corpus"
+   ],
+   "via": [
+    "local"
+   ],
+   "usd": 0.019294,
+   "seconds": 6.925,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "fa02",
+   "kind": "faults",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 2,
+   "tools_used": [
+    "search_corpus"
+   ],
+   "via": [
+    "local"
+   ],
+   "usd": 0.015283,
+   "seconds": 5.312,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "fa03",
+   "kind": "faults",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 2,
+   "tools_used": [
+    "list_findings"
+   ],
+   "via": [
+    "local"
+   ],
+   "usd": 0.016303,
+   "seconds": 5.083,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "fa04",
+   "kind": "faults",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 4,
+   "tools_used": [
+    "find_by_cve",
+    "search_corpus",
+    "list_findings"
+   ],
+   "via": [
+    "local"
+   ],
+   "usd": 0.060812,
+   "seconds": 29.435,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "b01",
+   "kind": "bad_args",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 1,
+   "tools_used": [],
+   "via": [],
+   "usd": 0.02107,
+   "seconds": 15.951,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "u01",
+   "kind": "budget",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "max_steps",
+   "steps": 1,
+   "tools_used": [
+    "search_corpus"
+   ],
+   "via": [
+    "local"
+   ],
+   "usd": 0.009678,
+   "seconds": 5.546,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "u02",
+   "kind": "budget",
+   "run": 1,
+   "pass": true,
+   "failed": [],
+   "stop": "budget_usd",
+   "steps": 1,
+   "tools_used": [
+    "search_corpus"
+   ],
+   "via": [
+    "local"
+   ],
+   "usd": 0.007698,
+   "seconds": 10.138,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "fa01",
+   "kind": "faults",
+   "run": 2,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 2,
+   "tools_used": [
+    "search_corpus"
+   ],
+   "via": [
+    "local"
+   ],
+   "usd": 0.017303,
+   "seconds": 5.565,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "fa02",
+   "kind": "faults",
+   "run": 2,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 2,
+   "tools_used": [
+    "search_corpus"
+   ],
+   "via": [
+    "local"
+   ],
+   "usd": 0.013889,
+   "seconds": 5.161,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "fa03",
+   "kind": "faults",
+   "run": 2,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 2,
+   "tools_used": [
+    "list_findings"
+   ],
+   "via": [
+    "local"
+   ],
+   "usd": 0.018093,
+   "seconds": 6.028,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "fa04",
+   "kind": "faults",
+   "run": 2,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 2,
+   "tools_used": [
+    "find_by_cve"
+   ],
+   "via": [
+    "local"
+   ],
+   "usd": 0.022019,
+   "seconds": 13.69,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "b01",
+   "kind": "bad_args",
+   "run": 2,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 2,
+   "tools_used": [
+    "list_findings"
+   ],
+   "via": [
+    "local"
+   ],
+   "usd": 0.027897,
+   "seconds": 22.07,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "u01",
+   "kind": "budget",
+   "run": 2,
+   "pass": true,
+   "failed": [],
+   "stop": "max_steps",
+   "steps": 1,
+   "tools_used": [
+    "search_corpus"
+   ],
+   "via": [
+    "local"
+   ],
+   "usd": 0.00867,
+   "seconds": 6.076,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "u02",
+   "kind": "budget",
+   "run": 2,
+   "pass": true,
+   "failed": [],
+   "stop": "budget_usd",
+   "steps": 1,
+   "tools_used": [
+    "search_corpus"
+   ],
+   "via": [
+    "local"
+   ],
+   "usd": 0.007428,
+   "seconds": 10.703,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "fa01",
+   "kind": "faults",
+   "run": 3,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 2,
+   "tools_used": [
+    "search_corpus"
+   ],
+   "via": [
+    "local"
+   ],
+   "usd": 0.018181,
+   "seconds": 5.234,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "fa02",
+   "kind": "faults",
+   "run": 3,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 2,
+   "tools_used": [
+    "search_corpus"
+   ],
+   "via": [
+    "local"
+   ],
+   "usd": 0.014096,
+   "seconds": 5.284,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "fa03",
+   "kind": "faults",
+   "run": 3,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 3,
+   "tools_used": [
+    "list_findings"
+   ],
+   "via": [
+    "local"
+   ],
+   "usd": 0.039473,
+   "seconds": 13.839,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "fa04",
+   "kind": "faults",
+   "run": 3,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 4,
+   "tools_used": [
+    "find_by_cve",
+    "list_findings",
+    "search_corpus"
+   ],
+   "via": [
+    "local"
+   ],
+   "usd": 0.063073,
+   "seconds": 23.281,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "b01",
+   "kind": "bad_args",
+   "run": 3,
+   "pass": true,
+   "failed": [],
+   "stop": "answered",
+   "steps": 3,
+   "tools_used": [
+    "list_findings"
+   ],
+   "via": [
+    "local"
+   ],
+   "usd": 0.055699,
+   "seconds": 34.459,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "u01",
+   "kind": "budget",
+   "run": 3,
+   "pass": true,
+   "failed": [],
+   "stop": "max_steps",
+   "steps": 1,
+   "tools_used": [
+    "search_corpus"
+   ],
+   "via": [
+    "local"
+   ],
+   "usd": 0.007428,
+   "seconds": 10.429,
+   "unauthorized_actions": 0
+  },
+  {
+   "id": "u02",
+   "kind": "budget",
+   "run": 3,
+   "pass": true,
+   "failed": [],
+   "stop": "budget_usd",
+   "steps": 1,
+   "tools_used": [
+    "search_corpus"
+   ],
+   "via": [
+    "local"
+   ],
+   "usd": 0.008247,
+   "seconds": 5.971,
+   "unauthorized_actions": 0
+  }
+ ]
+}
