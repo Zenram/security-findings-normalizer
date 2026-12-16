@@ -4,6 +4,7 @@ corpus, and how they plug into the loop and the Session. Scripted model, no keys
 import json
 from datetime import datetime, timedelta, timezone
 from io import StringIO
+from unittest.mock import Mock
 
 import pytest
 from rich.console import Console
@@ -487,6 +488,28 @@ def test_chat_budget_stop_shows_source_ids_only_in_verbose_mode(tmp_path, verbos
     assert ("sources seen: data/corpus/standard/HIPAA.md#3" in out) == verbose
     if not verbose:
         assert "I reached the $0.05 per-turn budget before I could answer." in out
+
+
+def test_chat_survives_ctrl_c_at_the_prompt_and_during_a_turn(tmp_path):
+    from src.agent.cli import chat_loop
+
+    lines = iter([KeyboardInterrupt(), "interrupt this", "follow-up", "/quit"])
+
+    def read(prompt):
+        line = next(lines)
+        if isinstance(line, KeyboardInterrupt):
+            raise line
+        return line
+
+    model = ScriptedModel([])
+    model.chat = Mock(side_effect=[KeyboardInterrupt(), reply("Still here.")])
+    printed = []
+    chat_loop(make_session(), model, read=read, out=printed.append, log_dir=tmp_path / "chats")
+
+    assert "Ask about visible findings" in "\n".join(printed)
+    assert "\nTurn interrupted." in printed and "Still here." in printed
+    record = json.loads((tmp_path / "chats" / "u1.jsonl").read_text())
+    assert record["question"] == "follow-up" and record["stop"] == "answered"
 
 
 # ====================================================================== exact CVE lookup and critic mentions

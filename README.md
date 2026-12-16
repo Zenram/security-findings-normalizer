@@ -45,10 +45,10 @@ For local chat without an API key, start Ollama and run these commands.
 
 ```bash
 ollama pull qwen3:8b
-AGENT_MODEL=ollama make agent-chat TEAM=security AGENT_USER=reviewer
+make agent-chat TEAM=security AGENT_USER=reviewer AGENT_MODEL=ollama
 ```
 
-The first run prepares the retrieval index. Type `/quit` to exit. [Agent quickstart with setup and chat commands](QUICKSTART_PART3.md)
+The first run prepares the retrieval index. Press Ctrl+C to interrupt a turn or type `/quit` to exit. [Agent quickstart with setup and chat commands](QUICKSTART_PART3.md)
 
 Security can draft a ticket for a visible finding and assign it to Data, Dev, or DevOps. The chat saves a local draft after you approve it at the prompt. The HTTP API returns a `pending_action` for human follow-up.
 

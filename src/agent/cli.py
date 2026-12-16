@@ -105,7 +105,35 @@ CHAT_HELP = ("/up                 the last answer was good (stores nothing)\n"
              "/new                start a new conversation (history is cleared, memory is kept)\n"
              "/memory             show what is remembered about you\n"
              "/forget             delete everything remembered about you\n"
-             "/quit               leave")
+             "/quit               leave\n"
+             "Ctrl+C              clear the current input or interrupt the current turn")
+
+
+def terminal_input():
+    """Enable line editing and keep prompt history local to this process."""
+    try:
+        import readline
+    except ImportError:
+        return input
+
+    editline = "libedit" in (readline.__doc__ or "")
+    for modifier in (3, 5):  # Option/Alt and Ctrl in terminals using CSI modifiers.
+        if editline:
+            readline.parse_and_bind(rf'bind "\e[1;{modifier}D" ed-prev-word')
+            readline.parse_and_bind(rf'bind "\e[1;{modifier}C" em-next-word')
+        else:
+            readline.parse_and_bind(rf'"\e[1;{modifier}D": backward-word')
+            readline.parse_and_bind(rf'"\e[1;{modifier}C": forward-word')
+    # Security: preserve chat input history without recording ticket approval responses.
+    readline.set_auto_history(False)
+
+    def read(prompt: str) -> str:
+        line = input(prompt)
+        if line.strip():
+            readline.add_history(line)
+        return line
+
+    return read
 
 
 def log_turn(user: str, trace: dict, directory: Path = CHAT_LOG_DIR) -> None:
@@ -124,6 +152,7 @@ def chat_loop(session, model, *, read=input, out=print, log_dir: Path | None = C
               console: Console | None = None, status: Status | None = None, verbose: bool = False) -> None:
     """The conversation. `read` and `out` are injectable so the loop is testable without a terminal."""
     out(f"Security Findings agent (system {session.system_version}, tools {session.tools_version}) | Model: {model.name}")
+    out("Ask about visible findings, CVEs or security guidance, or request a ticket draft for approval.")
     out(f"Chat as '{session.caller}' (memory of user '{session.user_id}'). Type /help for commands.")
     if model.name.startswith("gemini:"):
         warning = "Warning: Gemini is a paid model. Each question can incur API charges."
@@ -134,9 +163,12 @@ def chat_loop(session, model, *, read=input, out=print, log_dir: Path | None = C
     while True:
         try:
             line = read("\nyou> ").strip()
-        except (EOFError, KeyboardInterrupt):
+        except EOFError:
             out("")
             return
+        except KeyboardInterrupt:
+            out("")
+            continue
         if not line:
             continue
         cmd, _, rest = line.partition(" ")
@@ -168,8 +200,12 @@ def chat_loop(session, model, *, read=input, out=print, log_dir: Path | None = C
         elif line.startswith("/"):
             out("Unknown command. Type /help.")
         else:
-            with status if status is not None else nullcontext():
-                trace = session.ask(model, line)
+            try:
+                with status if status is not None else nullcontext():
+                    trace = session.ask(model, line)
+            except KeyboardInterrupt:
+                out("\nTurn interrupted.")
+                continue
             if verbose:
                 show(trace, out=out)
             else:
@@ -221,7 +257,8 @@ def main(argv: list[str] | None = None) -> int:
                             memory=memory, user_id=args.user, use_critic=not args.no_critic)
     if console is not None:
         try:
-            chat_loop(session, model, out=console.print, console=console, status=status, verbose=args.verbose)
+            read = terminal_input() if interactive else input
+            chat_loop(session, model, read=read, out=console.print, console=console, status=status, verbose=args.verbose)
         finally:
             session.close()
         return 0

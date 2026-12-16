@@ -69,7 +69,7 @@ With `--mcp` the agent starts the MCP server itself (one process per session) an
 
 ## Chat with memory and feedback
 
-Gemini uses `GEMINI_API_KEY`. For a local model, add `--model ollama`.
+Gemini uses `GEMINI_API_KEY`. For local chat with Ollama running, use `make agent-chat TEAM=security AGENT_USER=reviewer AGENT_MODEL=ollama` or add `--model ollama` to the Python command.
 
 ```bash
 python3 main.py --agent --chat --as security --user vlad
@@ -90,7 +90,11 @@ you> /memory                                                   # shows the facts
 
 The terminal shows the model, a paid-use warning for Gemini, and a thinking indicator while a turn runs. Answers render as Markdown in an interactive terminal and include a usage summary. To inspect tool steps and partial source IDs, add `--verbose` to the Python chat command.
 
-Memory is one JSON file per user in `data/agent_memory/` (gitignored); facts and rules expire after 30 days. The chat log of every turn is
+Use Left/Right to edit the input and Up/Down to recall prompts in this session. Ctrl+Left/Right or the terminal's Option/Alt word shortcuts jump between words. Ctrl+C clears your input or interrupts the current turn. `/quit` or Ctrl+D exits. A provider may still charge for work it processed before an interruption.
+
+For a Data-only view, start chat with `TEAM=data` and ask for visible findings. The findings tool filters by severity, status, and category. `TEAM` selects the caller's scope.
+
+Memory is one JSON file per user in `data/agent_memory/` (gitignored); facts and rules expire after 30 days. The log of completed turns is
 `outbox/chats/<user>.jsonl` (gitignored). **Memory never changes who you are:** access comes from `--as`, not from anything you tell the agent.
 
 ## Run the task suite (paid)
