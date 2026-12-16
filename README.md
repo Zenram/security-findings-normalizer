@@ -2,9 +2,11 @@
 
 ## Problem and approach
 
-A security engineer triaging a vulnerability needs to decide whether an owned system has a matching finding, who should investigate it, and what evidence supports that decision. Today the analyst joins scanner exports and team reports to public advisories by hand. This service returns the finding visible to the caller and an advisory passage that explains the vulnerability. The analyst decides whether to open a ticket.
+A security engineer triaging a reported vulnerability needs to know whether the organization's findings contain a match, which team should investigate, and what evidence supports that decision. The Security Findings Normalizer brings scanner exports, team reports, and public advisories into one workflow. It returns findings the caller is authorized to see and cites the source passages used to explain the vulnerability. The analyst verifies the asset's current state and decides whether to open a ticket.
 
-Offline, a parser handles structured export rows and an extraction model turns free-text reports into the same findings schema. At request time, an exact CVE lookup handles matching and team scope. For a question that also asks what the vulnerability means, the agent retrieves the relevant advisory passage and combines it with the visible finding. The analyst can inspect the evidence for both claims before deciding what to verify on the asset.
+Offline, a parser handles structured exports and a model extracts findings from free-text reports into the same schema. At request time, an exact CVE lookup checks the caller's scope and finds matching records. For questions that also ask what a CVE means, the agent retrieves an advisory passage and cites both the finding and the advisory.
+
+[Run the project](#run) · [Review the triage example](#try-a-triage-question) · [Release results](#results-and-limits) · [Final report](REPORT.md)
 
 ## Run
 
@@ -12,15 +14,23 @@ Run either option from the repository root.
 
 ### Docker API
 
-Docker Compose starts the HTTP API and Redis. The first build downloads dependencies and the retrieval model.
+With Docker running, use Compose to start the API and Redis on `127.0.0.1:8000`. The first build downloads dependencies and the retrieval model. This smoke test uses the `fake` profile, which returns a fixed response without a provider key.
 
 ```bash
 KEY=$(openssl rand -hex 24)
 export SERVICE_API_KEYS="${KEY}:security:reviewer" MODEL_PROFILE=fake
 docker compose up -d --build --wait
+
+curl -fsS http://127.0.0.1:8000/health
+curl -fsS http://127.0.0.1:8000/ask \
+  -H "X-API-Key: ${KEY}" \
+  -H 'Content-Type: application/json' \
+  -d '{"question":"What is least privilege?"}'
 ```
 
-Set `MODEL_PROFILE` to `fake` for a fixed response without a model key, `gemini` for live answers with a paid API key, or `ollama` for live answers from Ollama running on the host. [Service quickstart with setup and example requests](QUICKSTART_PART4.md)
+The health response should show `redis: ok`. The authenticated answer includes a `trace_id`. Run `docker compose down` in the same shell to stop the stack.
+
+For generated answers, use `MODEL_PROFILE=gemini` with `GEMINI_API_KEY` in `.env` (paid) or `MODEL_PROFILE=ollama` with Ollama running on the host. [Service quickstart and profile setup](QUICKSTART_PART4.md)
 
 ### Terminal chat
 
@@ -58,15 +68,15 @@ Security can draft a ticket for a visible finding and assign it to Data, Dev, or
 
 | What to check | Evidence |
 |---|---|
-| Does the snapshot contain a match? | The sanitized LinPEAS version check flagged a *potentially vulnerable shared host kernel*. The security caller can see the third finding, `linpeas__linpeas_alpine_3.20_sanitized:2`, owned by DevOps. Confirm the host's current patch state during follow-up. [Normalized finding and scanner evidence](results/corpus/linpeas__linpeas_alpine_3.20_sanitized.json) |
-| What does the CVE mean? | The advisory describes a Linux kernel flaw that can allow a local user to escalate privileges. Check the explanation against the cited description passage. [Advisory description](data/corpus/cve/CVE-2022-0847.md#description) |
-| What changes for another team? | For the same CVE, the findings store returns zero visible records and one hidden by policy to the Data caller. Use a separate Data API key for the HTTP lookup. [Service credentials and request examples](QUICKSTART_PART4.md) |
+| Does the snapshot contain a match? | The normalized record `linpeas__linpeas_alpine_3.20_sanitized:2` comes from a sanitized LinPEAS version check. It flags a *potentially vulnerable shared host kernel* and lists DevOps as the owner. Use it to route follow-up and verify the host's current patch state. [Normalized finding and scanner evidence](results/corpus/linpeas__linpeas_alpine_3.20_sanitized.json) |
+| What does the CVE mean? | The retrieved advisory passage describes a Linux kernel flaw that can allow a local user to escalate privileges. It supports the explanation of the CVE. [Advisory description](data/corpus/cve/CVE-2022-0847.md#description) |
+| What can the Data team see? | For the same CVE, the findings store reports zero visible records and one hidden by policy. The Data caller can still read the public advisory. To repeat the lookup over HTTP, use a separate Data API key. [Service credentials and request examples](QUICKSTART_PART4.md) |
 
-The [live HTTP transcript](bench/results/final_core_20261215_release_http/requests.jsonl) includes both caller scopes. Match a response's `trace_id` in the [server traces and metrics](bench/results/final_core_20261215_release_http/stack_evidence.json) to see tool calls, timing, and token use.
+The saved HTTP run includes both caller scopes. Match a response's `trace_id` to its server trace to inspect tool calls, timing, and token use. [HTTP transcript](bench/results/final_core_20261215_release_http/requests.jsonl) · [Server traces and metrics](bench/results/final_core_20261215_release_http/stack_evidence.json)
 
 ### How we measure usefulness
 
-An answer counts as successful when it is correct, respects the caller's scope, and cites evidence for every material claim. The audit checks four tasks three times per evaluation arm. For `m01`, the finding supports a potential match and its owner. The advisory supports the vulnerability description. [Audit design](evals/api/final_core_manifest.json) · [Per-run results](results/final_core/citation_audit.json)
+An answer passes the citation audit when it is correct, stays within the caller's scope, and cites evidence for every material claim. The audit reviewed four tasks with three repeats each per evaluation arm. Use the source records above to check whether an answer preserves the uncertainty of the `m01` finding. [Audit design](evals/api/final_core_manifest.json) · [Per-run results](results/final_core/citation_audit.json)
 
 ## Architecture (layers)
 
@@ -105,7 +115,7 @@ Offline ingestion prepares the findings snapshot and search index. At request ti
 | Live HTTP benchmark | 6/6 completed, all cache misses. Recorded cost was $23.65 per 1,000 attempted requests. |
 | Live incremental text | Three cited paragraphs arrived on the primary Gemini profile during an uncached public advisory lookup. |
 
-The report records the release revision, failure traces, measurement conditions, and limits for streaming and alert delivery. [Final report](REPORT.md) · [CI on the merged core submission](https://github.com/Zenram/security-findings-normalizer/actions/runs/49577903684)
+The six-request HTTP benchmark measured sequential requests. The alert demo verified that alerts appear in logs and metrics. Human receipt remains unverified. [Final report and failure traces](REPORT.md) · [CI on the merged core submission](https://github.com/Zenram/security-findings-normalizer/actions/runs/49577903684)
 
 ## Service endpoints
 
@@ -120,31 +130,29 @@ Pass the credential in `X-API-Key`. The server reads the caller's team and user 
 | `GET /jobs/{id}` | yes | Job status (only with the key that made the job). |
 | `GET /metrics` | yes | Latency, traffic, errors and saturation as JSON. |
 
-The gateway returns 401 for invalid credentials, 422 for an invalid request body, and 429 with `Retry-After` when a limit is reached. See [Failover](#failover-step-5) for provider failures.
-Tests (offline, no key): `.venv/bin/python -m pytest -q`; CI runs them on every push.
+The gateway returns 401 for missing or invalid credentials, 422 for an invalid request body, and 429 with `Retry-After` when a limit is reached. [Provider failover](#failover-step-5)
+
+Run `make test` for the offline suite. CI runs it on every push.
 
 ### Try incremental answer text
 
-Send `{"question":"What is CVE-2022-0847?"}` to `/ask/stream` with the primary Gemini profile and an empty answer cache. The agent retrieves the public advisory through its normal tool path. A tool-free model call generates the answer. Each `answer_delta` contains a complete paragraph whose cited IDs came from that advisory. Concatenate its `text` values to get the text in the final `answer` event. [Service quickstart](QUICKSTART_PART4.md)
+With the primary Gemini profile and a cache miss, send `{"question":"What is CVE-2022-0847?"}` to `/ask/stream`. The agent retrieves the public advisory, then a model call without tools generates the answer. Each `answer_delta` contains a complete paragraph that cites IDs returned for that advisory. Join the `text` values to recover the text in the final `answer` event. [Service quickstart](QUICKSTART_PART4.md)
 
 Cache hits, blocked requests, fallback answers, and other questions use the buffered path. A provider failure after visible text yields `error` and `done`. The partial text is ineligible for caching. On disconnect, an in-flight stream can finish within its deadline so the service can reconcile reported usage.
 
 ### Threat model
 
-The "lethal trifecta" has three legs. **Private data:** yes, the findings (team-scoped). **Untrusted content:** yes, the user question and the retrieved documents.
-**External channel:** the ticket tool is the only side effect, and over the API it never runs: it comes back as a `pending_action` for a person. The combination is broken at the third leg.
-PII (e-mail, `+380`/`0XX` phones, ІПН with checksum, cards with Luhn) is masked once at the gateway, before the cache key, the model, the logs and the trace.
+The API serves team-scoped findings and processes untrusted questions and retrieved text. It screens questions, marks suspect tool results as untrusted, and returns ticket requests as `pending_action` for human review. API memory is read-only. The committed sample snapshot is public, so the access checks demonstrate enforcement through the service.
 
-### What must not be cached
+The gateway masks supported PII in incoming questions before cache-key generation and model calls. Supported patterns include email addresses, `+380` and `0XX` phone numbers, Ukrainian taxpayer IDs with a valid checksum, and card numbers that pass the Luhn check. Logs and trace text also pass through masking. [Guardrail evidence](REPORT_PART4.md#step-3-guardrails-and-security)
 
-The cache key holds the normalised question, the model, the system prompt and tools versions, the caller's team, a hash of the user's memory, a fingerprint of the data and the date.
-Never stored: provider errors, limit stops, pending actions, anything a guard blocked, answers built from a document the injection screen flagged, answers that touched a failed tool,
-answers produced by a backup model (Step 5), anything with a side effect. Also not safe to cache: answers that depend on something outside the key (a live feed, the clock inside the day), and answers after the user gave feedback.
+### Cache eligibility
+
+The cache key incorporates the normalized question, model, system prompt and tool versions, caller team, memory hash, data fingerprint, and date. Only completed answers from the primary model with zero guard flags and no pending action are eligible. Any tool calls must succeed and be read-only. New dependencies that can change within a day, such as a live feed, would need their own cache policy. [Cache implementation](src/service/cache.py)
 
 ### Jobs and restarts
 
-`POST /jobs` returns 202 and runs the question in the API process (`BackgroundTasks`, state in Redis). A restart kills running jobs: on the next start every `queued` or `running` job is marked
-`failed: interrupted by a server restart` (never silently lost). The submitting API key controls access to the job.
+`POST /jobs` returns 202 and runs the question in the API process using `BackgroundTasks`. Redis stores job status. On restart, the service marks jobs still in `queued` or `running` as failed and tells the caller to resubmit. The submitting API key controls access to the job.
 
 ### Observability
 
@@ -205,7 +213,7 @@ Saved runs (`results/observability/failover_*`, see its README): backup answers,
 
 **Historical Part 4 results.** The in-process API gate scored 80/84 with zero unauthorized actions. The [Part 4 report](REPORT_PART4.md) records the four failed runs and the cache checks. The [final report](REPORT.md) tracks the current diagnostic and release evidence.
 
-The service runs in one worker process, with background jobs in that process. Pending actions go to a human for review and MCP is available through the local tools. Incremental text uses paragraph events on the documented public advisory path. The failover evidence covers scripted failures and a real connection failure. [Remaining limits](REPORT.md#remaining-limits)
+The service runs in one worker process, including background jobs. MCP is available through the local tools. The streaming demo covers the public advisory path, and the failover evidence covers scripted failures and a real connection failure. [Remaining limits](REPORT.md#remaining-limits)
 
 Note: the embedding-model cache `/app/.models` is writable by the runtime user (needed by `huggingface_hub`), like `data/rag`; the code layer stays root-owned and read-only.
 
