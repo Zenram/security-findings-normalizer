@@ -40,6 +40,7 @@ rank-bm25>=0.2.2,<1           # sparse lexical retrieval (BM25Okapi)
 # OpenAI-compatible chat client: talks to Gemini's /v1beta/openai endpoint (and to
 # Ollama's /v1). Smoke-tested 2026-11-30 on Python 3.13 (tool calls, parallel calls).
 openai==3.60.0
+rich==15.0.0                 # Terminal chat Markdown, status indicator, and color
 # Model Context Protocol SDK (own findings server, Step 2). High-level class is
 # `MCPServer`. Verified importable on Python 3.13.
 mcp==2.3.0

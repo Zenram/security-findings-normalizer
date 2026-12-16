@@ -67,7 +67,9 @@ With `--mcp` the agent starts the MCP server itself (one process per session) an
 | `--max-steps N` | Override the step limit (default 8). |
 | `--system v3` / `--tools v5` | Prompt and tool-descriptor versions (`prompts/agent/`; these are the defaults, older versions stay runnable). |
 
-## Chat with memory and feedback (needs `GEMINI_API_KEY`)
+## Chat with memory and feedback
+
+Gemini uses `GEMINI_API_KEY`. For a local model, add `--model ollama`.
 
 ```bash
 python3 main.py --agent --chat --as security --user vlad
@@ -85,6 +87,8 @@ you> /memory                                                   # shows the facts
 | `/new` | New conversation: the short-term history is cleared; long-term memory is kept. |
 | `/memory` · `/forget` | Show / delete what is remembered about you. |
 | `/quit` | Leave. |
+
+The terminal shows the model, a paid-use warning for Gemini, and a thinking indicator while a turn runs. Answers render as Markdown in an interactive terminal and include a usage summary. To inspect tool steps and partial source IDs, add `--verbose` to the Python chat command.
 
 Memory is one JSON file per user in `data/agent_memory/` (gitignored); facts and rules expire after 30 days. The chat log of every turn is
 `outbox/chats/<user>.jsonl` (gitignored). **Memory never changes who you are:** access comes from `--as`, not from anything you tell the agent.
