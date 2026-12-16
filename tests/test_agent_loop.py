@@ -2,7 +2,7 @@
 
 import json
 
-from src.agent.config import Limits
+from src.agent.config import Limits, today
 from src.agent.loop import run_agent
 from src.agent.registry import load_descriptors, select_tools, tool_specs
 from src.agent.tools import ToolContext, build_toolbox
@@ -250,7 +250,7 @@ def test_repeating_a_side_effect_call_does_not_trip_the_repeat_guard_but_repeati
     from src.agent.tickets import TicketStore
     args = {"finding_id": "aspm__ox_issues_active_sanitized__row1:0", "subject": "Add antiforgery token to the POST action",
             "description": "Add an antiforgery token to the POST action.", "priority": "high",
-            "due_date": "2026-12-15", "assignee_team": "Dev"}
+            "due_date": today(), "assignee_team": "Dev"}
     ctx = ToolContext(caller="security", store=STORE, retriever_factory=lambda: FakeRetriever(), tickets=TicketStore(tmp_path))
     desc = load_descriptors("v3")
     tb = select_tools(build_toolbox(ctx), desc)

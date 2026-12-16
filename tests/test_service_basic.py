@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from src.agent.config import today
 from tests.agent_fakes import ScriptedModel, reply
 from tests.service_helpers import KEY_DATA, KEY_SECURITY, RAW_KEYS, fake_redis_factory, make_client, make_settings
 from src.service.deps import get_model
@@ -128,7 +129,7 @@ def test_ticket_request_comes_back_as_a_pending_action_and_nothing_is_written(tm
     monkeypatch.setenv("AGENT_OUTBOX", str(tmp_path))
     args = {"finding_id": "aspm__ox_issues_active_sanitized__row3:0", "subject": "Patch OpenSSL on data_app_2",
             "description": "Upgrade the vulnerable OpenSSL package on data_app_2.", "priority": "high",
-            "due_date": "2026-12-15", "assignee_team": "Data"}
+            "due_date": today(), "assignee_team": "Data"}
 
     def scripted():
         return ScriptedModel([reply(calls=[("create_ticket_draft", args)]), reply(content="needs approval")])

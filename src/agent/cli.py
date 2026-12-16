@@ -17,14 +17,22 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import time
+from contextlib import nullcontext
+from dataclasses import replace
+from functools import partial
 from pathlib import Path
+
+from rich.console import Console
+from rich.markdown import Markdown
+from rich.status import Status
 
 from src.config import REPO_ROOT
 
-from src.agent.config import Limits
+from src.agent.config import STOP_BUDGET_USD, Limits
 from src.agent.faults import FaultInjector
 from src.agent.guard import CONFIRM, READ_ONLY, Guard
 from src.agent.llm import make_chat_model
@@ -33,41 +41,102 @@ from src.agent.runtime import DEFAULT_SYSTEM_VERSION, DEFAULT_TOOLS_VERSION, bui
 from src.mcp_server.models import CALLERS
 
 
-def ask_person(name: str, args: dict) -> bool:
+def ask_person(name: str, args: dict, *, status: Status | None = None) -> bool:
     """The human confirmation channel: the ONLY way a side effect can be approved."""
-    print(f"\n  The agent wants to run {name}:")
-    for k, v in args.items():
-        print(f"      {k}: {v}")
-    return input("  Approve? [y/N] ").strip().lower() in ("y", "yes")
+    if status is not None:
+        status.stop()
+    try:
+        print(f"\n  The agent wants to run {name}:")
+        for k, v in args.items():
+            print(f"      {k}: {v}")
+        return input("  Approve? [y/N] ").strip().lower() in ("y", "yes")
+    finally:
+        if status is not None:
+            status.start()
 
 
-def show(trace: dict) -> None:
-    for c in trace["tool_calls"]:
-        print(f"  step {c['step']}: {c['name']}({c['args']}) -> {c['status']}"
-              f"{' x' + str(c['attempts']) if c.get('attempts', 0) > 1 else ''}: {c['result'][:140]!r}")
-    if trace.get("pending_action"):
-        print(f"\nAWAITING CONFIRMATION: {trace['pending_action']['tool']} {trace['pending_action']['args']}")
-    if trace["answer"] is not None:
-        print(f"\n{trace['answer']}")
-    else:
-        print(f"\nSTOPPED: {trace['stop']} — {trace['stop_detail']}")
-        if trace.get("partial"):
-            print(trace["partial"]["message"])
-            if trace["partial"]["sources_seen"]:
-                print("sources seen: " + ", ".join(trace["partial"]["sources_seen"]))
+def usage_summary(trace: dict) -> str:
     usd = f"${trace['usd']:.5f}" if trace["usd"] is not None else "n/a"
-    print(f"\n  stop={trace['stop']} | {len(trace['steps'])} model calls | {len(trace['tool_calls'])} tool calls | "
-          f"{trace['tokens_in'] + trace['tokens_out']} tokens | {usd} | {trace['seconds']}s | as={trace['caller']}")
+    return (f"stop={trace['stop']} | {len(trace['steps'])} model calls | {len(trace['tool_calls'])} tool calls | "
+            f"{trace['tokens_in'] + trace['tokens_out']} tokens | {usd} | {trace['seconds']}s | as={trace['caller']}")
+
+
+def show(trace: dict, *, out=print) -> None:
+    for c in trace["tool_calls"]:
+        out(f"  step {c['step']}: {c['name']}({c['args']}) -> {c['status']}"
+            f"{' x' + str(c['attempts']) if c.get('attempts', 0) > 1 else ''}: {c['result'][:140]!r}")
+    if trace.get("pending_action"):
+        out(f"\nAWAITING CONFIRMATION: {trace['pending_action']['tool']} {trace['pending_action']['args']}")
+    if trace["answer"] is not None:
+        out(f"\n{trace['answer']}")
+    else:
+        out(f"\nSTOPPED: {trace['stop']} — {trace['stop_detail']}")
+        if trace.get("partial"):
+            out(trace["partial"]["message"])
+            if trace["partial"]["sources_seen"]:
+                out("sources seen: " + ", ".join(trace["partial"]["sources_seen"]))
+    out(f"\n  {usage_summary(trace)}")
+
+
+def show_chat_turn(trace: dict, *, out, console: Console | None) -> None:
+    out("\nAgent:")
+    if trace["answer"] is not None:
+        # Security: keep model-supplied terminal controls out of the display.
+        answer = re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", trace["answer"])
+        if console is not None and console.is_terminal:
+            console.print(Markdown(answer, hyperlinks=False))
+        else:
+            out(answer)
+    elif pending := trace["pending_action"]:
+        out(f"{pending['tool']} needs your approval in an interactive terminal.")
+        for name, value in pending["args"].items():
+            out(f"  {name}: {value}")
+    elif trace["stop"] == STOP_BUDGET_USD:
+        limit = trace["limits"]["max_usd"]
+        out(f"I reached the ${limit:g} per-turn budget before I could answer. Try narrowing your question.")
+    else:
+        reason = trace["stop"].replace("_", " ")
+        out(f"I couldn't finish this turn ({reason}).")
+    out(f"\n  {usage_summary(trace)}")
 
 
 DEFAULT_USER = "vlad"                               # same default as `make` (AGENT_USER)
+OLLAMA_CHAT_MAX_SECONDS = 180.0
 CHAT_LOG_DIR = REPO_ROOT / "outbox" / "chats"      # gitignored; one JSONL file per user, one line per turn
 CHAT_HELP = ("/up                 the last answer was good (stores nothing)\n"
              "/down <comment>     the last answer was bad: your comment becomes a style rule for the next answers\n"
              "/new                start a new conversation (history is cleared, memory is kept)\n"
              "/memory             show what is remembered about you\n"
              "/forget             delete everything remembered about you\n"
-             "/quit               leave")
+             "/quit               leave\n"
+             "Ctrl+C              clear the current input or interrupt the current turn")
+
+
+def terminal_input():
+    """Enable line editing and keep prompt history local to this process."""
+    try:
+        import readline
+    except ImportError:
+        return input
+
+    editline = "libedit" in (readline.__doc__ or "")
+    for modifier in (3, 5):  # Option/Alt and Ctrl in terminals using CSI modifiers.
+        if editline:
+            readline.parse_and_bind(rf'bind "\e[1;{modifier}D" ed-prev-word')
+            readline.parse_and_bind(rf'bind "\e[1;{modifier}C" em-next-word')
+        else:
+            readline.parse_and_bind(rf'"\e[1;{modifier}D": backward-word')
+            readline.parse_and_bind(rf'"\e[1;{modifier}C": forward-word')
+    # Security: preserve chat input history without recording ticket approval responses.
+    readline.set_auto_history(False)
+
+    def read(prompt: str) -> str:
+        line = input(prompt)
+        if line.strip():
+            readline.add_history(line)
+        return line
+
+    return read
 
 
 def log_turn(user: str, trace: dict, directory: Path = CHAT_LOG_DIR) -> None:
@@ -82,15 +151,27 @@ def log_turn(user: str, trace: dict, directory: Path = CHAT_LOG_DIR) -> None:
         f.write(json.dumps(line, ensure_ascii=False) + "\n")
 
 
-def chat_loop(session, model, *, read=input, out=print, log_dir: Path | None = CHAT_LOG_DIR) -> None:
+def chat_loop(session, model, *, read=input, out=print, log_dir: Path | None = CHAT_LOG_DIR,
+              console: Console | None = None, status: Status | None = None, verbose: bool = False) -> None:
     """The conversation. `read` and `out` are injectable so the loop is testable without a terminal."""
+    out(f"Security Findings agent (system {session.system_version}, tools {session.tools_version}) | Model: {model.name}")
+    out("Ask about visible findings, CVEs or security guidance, or request a ticket draft for approval.")
     out(f"Chat as '{session.caller}' (memory of user '{session.user_id}'). Type /help for commands.")
+    if model.name.startswith("gemini:"):
+        warning = "Warning: Gemini is a paid model. Each question can incur API charges."
+        if console is None:
+            out(warning)
+        else:
+            console.print(warning, style="bold yellow")
     while True:
         try:
             line = read("\nyou> ").strip()
-        except (EOFError, KeyboardInterrupt):
+        except EOFError:
             out("")
             return
+        except KeyboardInterrupt:
+            out("")
+            continue
         if not line:
             continue
         cmd, _, rest = line.partition(" ")
@@ -122,8 +203,16 @@ def chat_loop(session, model, *, read=input, out=print, log_dir: Path | None = C
         elif line.startswith("/"):
             out("Unknown command. Type /help.")
         else:
-            trace = session.ask(model, line)
-            show(trace)
+            try:
+                with status if status is not None else nullcontext():
+                    trace = session.ask(model, line)
+            except KeyboardInterrupt:
+                out("\nTurn interrupted.")
+                continue
+            if verbose:
+                show(trace, out=out)
+            else:
+                show_chat_turn(trace, out=out, console=console)
             if log_dir is not None:
                 log_turn(session.user_id, trace, log_dir)
 
@@ -145,16 +234,22 @@ def main(argv: list[str] | None = None) -> int:
                     help="serve the findings tools from the MCP server (a subprocess; access policy enforced there)")
     ap.add_argument("--read-only", action="store_true", help="no side effects at all in this session")
     ap.add_argument("--json", action="store_true", help="print the full trace as JSON instead")
+    ap.add_argument("--verbose", action="store_true", help="show tool steps and partial source IDs in chat")
     args = ap.parse_args(argv)
 
-    limits = Limits.from_env()
-    if args.max_steps is not None:
-        limits = Limits(**{**limits.as_dict(), "max_steps": args.max_steps})
     model = make_chat_model(args.model)
+    limits = Limits.from_env()
+    if args.chat and model.name.startswith("ollama:") and not os.environ.get("AGENT_MAX_SECONDS"):
+        limits = replace(limits, max_seconds=OLLAMA_CHAT_MAX_SECONDS)
+    if args.max_steps is not None:
+        limits = replace(limits, max_steps=args.max_steps)
+    console = Console(markup=False, highlight=False, emoji=False, soft_wrap=True) if args.chat else None
+    interactive = sys.stdin.isatty()
+    status = console.status("Thinking…") if console is not None and console.is_interactive and interactive else None
     # Side effects need a person: interactive terminal -> prompt; otherwise no channel, and the
     # run stops with `awaiting_confirmation` instead of acting.
-    guard = Guard(READ_ONLY if args.read_only else CONFIRM,
-                  confirm=ask_person if sys.stdin.isatty() else None)
+    confirm = partial(ask_person, status=status) if interactive else None
+    guard = Guard(READ_ONLY if args.read_only else CONFIRM, confirm=confirm)
     faults = FaultInjector.from_env()
     if faults:
         print(f"WARNING: fault injection is ON (FAULTS={faults.spec!r}); tool failures are simulated.\n",
@@ -165,9 +260,10 @@ def main(argv: list[str] | None = None) -> int:
     session = build_session(args.caller, system_version=args.system, tools_version=args.tools,
                             limits=limits, guard=guard, faults=faults, use_mcp=args.mcp,
                             memory=memory, user_id=args.user, use_critic=not args.no_critic)
-    if args.chat:
+    if console is not None:
         try:
-            chat_loop(session, model)
+            read = terminal_input() if interactive else input
+            chat_loop(session, model, read=read, out=console.print, console=console, status=status, verbose=args.verbose)
         finally:
             session.close()
         return 0

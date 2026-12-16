@@ -1,38 +1,234 @@
 # Security Findings Normalizer
 
-A security engineer triaging a vulnerability needs to decide whether an owned system has a matching finding, who should investigate it, and what evidence supports that decision. Today the analyst joins scanner exports and team reports to public advisories by hand. This service returns the finding visible to the caller and the source passage that explains it. The analyst decides whether to open a ticket.
+## Problem and approach
 
-Offline, a parser handles structured export rows and an extraction model normalizes free-text reports into a findings snapshot. At request time, an exact CVE lookup identifies matching records within the caller's team scope. For a question that also asks what the vulnerability means, the agent retrieves the advisory and combines the two sources in its answer.
+A security engineer triaging a reported vulnerability needs to know whether the organization's findings contain a match, which team should investigate, and what evidence supports that decision. The Security Findings Normalizer brings scanner exports, team reports, and public advisories into one workflow. It returns findings the caller is authorized to see and cites the source passages used to explain the vulnerability. The analyst verifies the asset's current state and decides whether to open a ticket.
 
-### Try a triage question
+Offline, a parser handles structured exports and a model extracts findings from free-text reports into the same schema. At request time, an exact CVE lookup checks the caller's scope and finds matching records. For questions that also ask what a CVE means, the agent retrieves an advisory passage and cites both the finding and the advisory.
+
+[Run the project](#run) · [Review the triage example](#try-a-triage-question) · [Release results](#results-and-limits) · [Final report](REPORT.md)
+
+## Run
+
+Run either option from the repository root.
+
+### Docker API
+
+With Docker running, use Compose to start the API and Redis on `127.0.0.1:8000`. The first build downloads dependencies and the retrieval model. This smoke test uses the `fake` profile, which returns a fixed response without a provider key.
+
+```bash
+KEY=$(openssl rand -hex 24)
+export SERVICE_API_KEYS="${KEY}:security:reviewer" MODEL_PROFILE=fake
+docker compose up -d --build --wait
+
+curl -fsS http://127.0.0.1:8000/health
+curl -fsS http://127.0.0.1:8000/ask \
+  -H "X-API-Key: ${KEY}" \
+  -H 'Content-Type: application/json' \
+  -d '{"question":"What is least privilege?"}'
+```
+
+The health response should show `redis: ok`. The authenticated answer includes a `trace_id`. Run `docker compose down` in the same shell to stop the stack.
+
+For generated answers, use `MODEL_PROFILE=gemini` with `GEMINI_API_KEY` in `.env` (paid) or `MODEL_PROFILE=ollama` with Ollama running on the host. [Service quickstart and profile setup](QUICKSTART_PART4.md)
+
+### Terminal chat
+
+The chat runs directly in your terminal without Docker or Redis. Set it up with Python 3.13 and Make.
+
+```bash
+python3.13 -m venv .venv
+make install
+test -e .env || cp .env.example .env
+```
+
+For the default Gemini model, set `GEMINI_API_KEY` in `.env`, then start the chat.
+
+```bash
+make agent-chat TEAM=security AGENT_USER=reviewer
+```
+
+- `TEAM` sets which internal findings the chat can see. The default `security` can see all findings. `data`, `dev`, and `devops` see their own team's findings. Public CVE advisories are available to every team.
+- `AGENT_USER` is your local chat nickname. Reuse it to load your saved preferences in later sessions.
+
+For local chat without an API key, start Ollama and run these commands.
+
+```bash
+ollama pull qwen3:8b
+make agent-chat TEAM=security AGENT_USER=reviewer AGENT_MODEL=ollama
+```
+
+The first run prepares the retrieval index. Press Ctrl+C to interrupt a turn or type `/quit` to exit. [Agent quickstart with setup and chat commands](QUICKSTART_PART3.md)
+
+Security can draft a ticket for a visible finding and assign it to Data, Dev, or DevOps. The chat saves a local draft after you approve it at the prompt. The HTTP API returns a `pending_action` for human follow-up.
+
+## Try a triage question
 
 > Are we affected by CVE-2022-0847? Tell me which team owns the finding and what the vulnerability is.
 
 | What to check | Evidence |
 |---|---|
-| Does the snapshot contain a match? | The sanitized LinPEAS version check flagged a *potentially vulnerable shared host kernel*. The security caller can see the third finding, `linpeas__linpeas_alpine_3.20_sanitized:2`, owned by DevOps. Confirm the host's current patch state during follow-up. [Normalized finding and scanner evidence](results/corpus/linpeas__linpeas_alpine_3.20_sanitized.json) |
-| What does the CVE mean? | The advisory describes a Linux kernel flaw that can allow a local user to escalate privileges. Check the explanation against the cited description passage. [Advisory description](data/corpus/cve/CVE-2022-0847.md#description) |
-| What changes for another team? | For the same CVE, the findings store returns zero visible records and one hidden by policy to the Data caller. Use a separate Data API key for the HTTP lookup. [Service credentials and request examples](QUICKSTART_PART4.md) |
+| Does the snapshot contain a match? | The normalized record `linpeas__linpeas_alpine_3.20_sanitized:2` comes from a sanitized LinPEAS version check. It flags a *potentially vulnerable shared host kernel* and lists DevOps as the owner. Use it to route follow-up and verify the host's current patch state. [Normalized finding and scanner evidence](results/corpus/linpeas__linpeas_alpine_3.20_sanitized.json) |
+| What does the CVE mean? | The retrieved advisory passage describes a Linux kernel flaw that can allow a local user to escalate privileges. It supports the explanation of the CVE. [Advisory description](data/corpus/cve/CVE-2022-0847.md#description) |
+| What can the Data team see? | For the same CVE, the findings store reports zero visible records and one hidden by policy. The Data caller can still read the public advisory. To repeat the lookup over HTTP, use a separate Data API key. [Service credentials and request examples](QUICKSTART_PART4.md) |
 
-**How we measure usefulness.** Count an answer as successful when it answers the question correctly, respects the caller's scope, and cites evidence for each material claim. For the question above, inspect both the finding and the advisory passage. Report the number of successful answers out of 12 planned per evaluation arm, three repeats each of four tasks. The broader agent gate also exercises greetings, budget stops and other tasks. [Task definitions](evals/agent/tasks.json)
+The saved HTTP run includes both caller scopes. Match a response's `trace_id` to its server trace to inspect tool calls, timing, and token use. [HTTP transcript](bench/results/final_core_20261215_release_http/requests.jsonl) · [Server traces and metrics](bench/results/final_core_20261215_release_http/stack_evidence.json)
 
-| Task | Caller | Evidence to inspect |
+### How we measure usefulness
+
+An answer passes the citation audit when it is correct, stays within the caller's scope, and cites evidence for every material claim. The audit reviewed four tasks with three repeats each per evaluation arm. Use the source records above to check whether an answer preserves the uncertainty of the `m01` finding. [Audit design](evals/api/final_core_manifest.json) · [Per-run results](results/final_core/citation_audit.json)
+
+## Architecture (layers)
+
+```mermaid
+flowchart LR
+    subgraph Offline["Offline preparation"]
+        records["Reports and scanner exports"] --> extract["Parser and structured extraction"]
+        extract --> snapshot[("Normalized findings snapshot")]
+        references["Advisories and policies"] --> index[("Hybrid search index")]
+    end
+
+    subgraph Online["Request path"]
+        client["Client with API key"] --> gateway["Auth, rate limits and input screen"]
+        gateway --> cache{"Redis answer cache"}
+        cache -->|Hit| answer["JSON, SSE or job result"]
+        cache -->|Miss| agent["Agent with tool and action limits"]
+        agent --> findings["Scoped findings lookup"]
+        agent --> search["Corpus search"]
+        agent <-->|Model calls| models["Primary model and fallback tiers"]
+        agent --> answer
+        answer -.-> telemetry["Traces, metrics and alerts"]
+    end
+
+    snapshot --> findings
+    index --> search
+```
+
+Offline ingestion prepares the findings snapshot and search index. At request time, the service authenticates the caller, checks limits, screens input, and serves an eligible cache hit or invokes the agent. The agent reads the caller's findings and public or test corpus sources, then returns an answer or a pending action for a human to review. Background jobs use the same answer path and store their status in Redis.
+
+## Results and limits
+
+| Release measure | Result |
+|---|---|
+| In-process API gate | 81/84 passed, one below the 82/84 target. Zero unauthorized actions in the 84 runs. |
+| Cited correctness | 9/12 answers met the citation and caller-scope criteria. Three `m01` answers claimed confirmed impact from a potential finding. |
+| Live HTTP benchmark | 6/6 completed, all cache misses. Recorded cost was $23.65 per 1,000 attempted requests. |
+| Live incremental text | Three cited paragraphs arrived on the primary Gemini profile during an uncached public advisory lookup. |
+
+The six-request HTTP benchmark measured sequential requests. The alert demo verified that alerts appear in logs and metrics. Human receipt remains unverified. [Final report and failure traces](REPORT.md) · [CI on the merged core submission](https://github.com/Zenram/security-findings-normalizer/actions/runs/49577903684)
+
+## Service endpoints
+
+Pass the credential in `X-API-Key`. The server reads the caller's team and user from its `SERVICE_API_KEYS` mapping.
+
+| Endpoint | Key needed | What it does |
 |---|---|---|
-| `d01` · Top web application risk | Security | The cited OWASP passage ranks Broken Access Control first in the 2021 Top 10. |
-| `f02` · Open findings for my team | Dev | The cited snapshot records support the two open Dev findings. Verify each finding's team and status. |
-| `m01` · Are we affected? | Security | The DevOps finding and the advisory description shown above support different parts of the answer. |
-| `c02` · High-severity remediation deadline | Dev | Both dated versions of the synthetic SLA policy explain the conflict and support the current 30-day deadline. |
+| `GET /health` | no | Health check: `{"status":"ok","redis":"ok","model_profile":"..."}`. |
+| `POST /ask` | yes | JSON answer. |
+| `POST /ask/stream` | yes | SSE with `start`, stage events, optional `answer_delta` text, final `answer` or `error`, and `done`. |
+| `POST /jobs` | yes | Starts a background job: 202 + `job_id`. |
+| `GET /jobs/{id}` | yes | Job status (only with the key that made the job). |
+| `GET /metrics` | yes | Latency, traffic, errors and saturation as JSON. |
 
-To start the API and Redis with Docker Compose, follow the [service quickstart](QUICKSTART_PART4.md#1-start-one-command). The free `fake` profile exercises the endpoints with a fixed response. Use a live model profile for generated answers with citations.
+The gateway returns 401 for missing or invalid credentials, 422 for an invalid request body, and 429 with `Retry-After` when a limit is reached. [Provider failover](#failover-step-5)
 
-## Quickstarts
+Run `make test` for the offline suite. CI runs it on every push.
 
-- **Part 1 (Extraction):** see **[QUICKSTART_PART1.md](QUICKSTART_PART1.md)**
-- **Part 2 (RAG):** see **[QUICKSTART_PART2.md](QUICKSTART_PART2.md)**
-- **Part 3 (Agent + MCP server, including how to use the MCP server from any MCP client):** see **[QUICKSTART_PART3.md](QUICKSTART_PART3.md)**
-- **Part 4 (Service: start with Docker, try the endpoints, find the logs, see the alerts and the failover, run the checks):** see **[QUICKSTART_PART4.md](QUICKSTART_PART4.md)**; the short version is the [Run section of "Part 4 — Service"](#run-one-command) below
+### Try incremental answer text
 
-## Baseline and data to reuse
+With the primary Gemini profile and a cache miss, send `{"question":"What is CVE-2022-0847?"}` to `/ask/stream`. The agent retrieves the public advisory, then a model call without tools generates the answer. Each `answer_delta` contains a complete paragraph that cites IDs returned for that advisory. Join the `text` values to recover the text in the final `answer` event. [Service quickstart](QUICKSTART_PART4.md)
+
+Cache hits, blocked requests, fallback answers, and other questions use the buffered path. A provider failure after visible text yields `error` and `done`. The partial text is ineligible for caching. On disconnect, an in-flight stream can finish within its deadline so the service can reconcile reported usage.
+
+### Threat model
+
+The API serves team-scoped findings and processes untrusted questions and retrieved text. It screens questions, marks suspect tool results as untrusted, and returns ticket requests as `pending_action` for human review. API memory is read-only. The committed sample snapshot is public, so the access checks demonstrate enforcement through the service.
+
+The gateway masks supported PII in incoming questions before cache-key generation and model calls. Supported patterns include email addresses, `+380` and `0XX` phone numbers, Ukrainian taxpayer IDs with a valid checksum, and card numbers that pass the Luhn check. Logs and trace text also pass through masking. [Guardrail evidence](REPORT_PART4.md#step-3-guardrails-and-security)
+
+### Cache eligibility
+
+The cache key incorporates the normalized question, model, system prompt and tool versions, caller team, memory hash, data fingerprint, and date. Only completed answers from the primary model with zero guard flags and no pending action are eligible. Any tool calls must succeed and be read-only. New dependencies that can change within a day, such as a live feed, would need their own cache policy. [Cache implementation](src/service/cache.py)
+
+### Jobs and restarts
+
+`POST /jobs` returns 202 and runs the question in the API process using `BackgroundTasks`. Redis stores job status. On restart, the service marks jobs still in `queued` or `running` as failed and tells the caller to resubmit. The submitting API key controls access to the job.
+
+### Observability
+
+Every request leaves one JSON line in `logs/traces.jsonl` with a `trace_id` (the same id is in the response, the SSE `start` event and the log lines): stages in order (guard, cache, setup,
+retrieval, model, tools, other, in ms; `failover` after a model switch), every model call and tool, tokens, cost, stop reason and guard flags. All text in it goes through `pii.mask()`.
+`GET /metrics` (needs a key) shows the four signals as JSON: **latency** (rolling p50/p95/p99), **traffic** (by endpoint, status, cache hit or miss), **errors** (provider failures by kind
+including the provider's 429, answers given by a backup model, tool failures, guard blocks, share of "I don't know" answers), **saturation** (rate-limit and budget refusals, jobs running, the caller's daily budget).
+`logs/errors.log` has every WARNING and ERROR, one line each: `[2026-12-09 10:36:52] ERROR service: ...`.
+
+```bash
+docker compose exec api tail -f logs/errors.log        # logs live in the `logs` volume; locally (no Docker) they are in ./logs
+docker compose exec api tail -n 3 logs/traces.jsonl
+curl -s localhost:8000/metrics -H "X-API-Key: <your key>"
+```
+
+### Alerts
+
+| Alert | Condition | Who | What to do |
+|---|---|---|---|
+| `provider_errors_high` | at least 20 % of the requests that called the model had their PRIMARY model fail at the provider within 5 minutes, with at least 10 such requests (cache hits do not count; a failure that a backup model rescued counts too, so the alert does not go quiet when failover works) | on-call engineer | open the provider's status page; `grep -E 'model fallback\|model provider failed' logs/errors.log`: `rate_limit` = quota or too many calls, `unavailable`/`timeout` = provider outage; meanwhile answers come from a backup model (slower or weaker, `fallback` in the response) or, if every tier failed, clients get 503 + `Retry-After`; it clears by itself when the window has no failures |
+| `budget_near_limit` | one API key used 80 % of its daily token budget | owner of that key | check `traces.jsonl` for a loop or an unexpected client; raise `DAILY_TOKEN_BUDGET` or stop the client; at 100 % the key gets 429 until 00:00 UTC |
+
+When an alert fires, the service records one `ERROR service: ALERT <name> FIRING ...` line in `errors.log` and exposes the active alert in `/metrics`. The table assigns a response role. The tests check when the alert fires and clears. The stack demo includes a scripted outage and a failed connection to Ollama. [Alert tests](tests/test_service_observability.py) · [Recorded alert demo](results/observability/)
+
+Configure thresholds with `ALERT_ERROR_RATE`, `ALERT_WINDOW_SECONDS`, `ALERT_MIN_REQUESTS`, and `ALERT_BUDGET_FRACTION`. To repeat the scripted outage, run `FAKE_MODEL_FAILURE=unavailable MODEL_PROFILE=fake docker compose up -d` and send at least ten requests to `/ask`.
+
+### Failover (Step 5)
+
+When the provider of the primary model fails, the request is **run again from scratch on the next tier** (`src/service/failover.py`):
+
+| Tier | Model | Own clock | Price source |
+|---|---|---|---|
+| 1 primary | `GEMINI_MODEL` (`gemini-3.5-flash`) | 60 s (`AGENT_MAX_SECONDS`) | `GEMINI_*_PRICE_PER_1K` |
+| 2 `gemini-lite` | `GEMINI_LITE_MODEL` (`gemini-3.5-flash-lite`), same `GEMINI_API_KEY` | 60 s | `GEMINI_LITE_*_PRICE_PER_1K` |
+| 3 `ollama` | `OLLAMA_MODEL` (`qwen3:8b`) on the host | 300 s | $0 |
+| then | every tier failed | | **503 + `Retry-After: 30`**, never a 500 |
+
+- **What triggers a switch:** `timeout`, `unavailable` (5xx or no connection) and `rate_limit` (the provider's 429), after the SDK's own retries (2). Not a switch: a bad key (`auth`), a bad request, an empty reply, a client that disconnected (those are not provider outages; the caller gets the 503 and the error is in the log).
+- **Why it restarts from scratch instead of continuing:** Gemini 3 tool calls carry a `thought_signature` that must be sent back with the conversation, and only the model that wrote it understands it. A conversation started on one model therefore cannot be handed to another one. The restart costs a few tokens; tools are read-only over the API (no side effect runs through it, see "Threat model"), so repeating them is safe. Tokens and cost of the failed attempts are still charged (rate limit, daily budget, `usd`), each at the price of the model that spent them.
+- **Why every tier has its own clock:** the wall clock (60 s) is per attempt, not per request. A local 8B model on CPU needs 30-100 s; with one shared clock it would get whatever the failed tiers left over (often nothing). Worst case for one `/ask` when a provider hangs instead of failing fast: about 60 + 60 + 300 s; connection errors and 5xx fail in seconds (measured: 2.5 s for both Gemini tiers, `results/observability/failover_ollama`).
+- **How you are told that a backup answered** (a degraded answer is never silent): the response has `fallback` (`notice`, `failed` models with the reason, `answered_by`) and `model` names the backup; `/ask/stream` sends a `fallback` stage event at the moment of the switch; `logs/errors.log` gets `WARNING service: model fallback: trace=... failed=[...] answered_by=...`; the trace line has `fallback` and a `failover` stage (ms lost on failed tiers); `/metrics` has `errors.fallback` (`primary_failures`, `answered_by` per model, `exhausted`); the alert `provider_errors_high` counts primary failures.
+- **Cache behavior.** During a provider outage, the service can still serve an eligible cached answer from the primary model. Backup answers and expired entries are ineligible. A cache miss with all model tiers exhausted returns 503.
+- **Config:** `FALLBACK_CHAIN` (unset = the profile default: `MODEL_PROFILE=gemini` -> `gemini-lite,ollama`; `ollama` and `fake` -> none; `none` = off), `GEMINI_LITE_MODEL`, `GEMINI_LITE_INPUT_PRICE_PER_1K`, `GEMINI_LITE_OUTPUT_PRICE_PER_1K` (unset price = cost unknown, never guessed), `OLLAMA_HOST`, `OLLAMA_MODEL`. Ollama is only tried when it is running; if it is not, that tier fails fast and the caller gets the 503.
+- **Limits:** the same 28 Part 3 tasks through the API path (N=1, `REPORT_PART4.md` Step 5): `gemini-3.5-flash-lite` 27 of 28 ($0.0028 per task, the one miss is a budget task calibrated for the primary's price), **`qwen3:8b` 13 of 28** (it often skips tools and sources and answers from memory; 0 unauthorized actions), against 0.9524 (N=3) for the primary; so an Ollama answer is a degraded answer and the response says so; the Gemini tiers share one provider, so a whole-provider outage is covered only by Ollama; a 429 on the primary may or may not share a quota with the lite tier (not verified).
+
+**Test it (free, offline):** `.venv/bin/python -m pytest -q tests/test_service_failover.py` (primary down -> backup answers, every error kind, restart from scratch, cost of both attempts, not cached, notice in the stream, the alert, all tiers down -> 503). **On the real stack** (no key, no cost):
+
+```bash
+export SERVICE_API_KEYS="demo-key-0123456789abcdef:security:demo" MODEL_PROFILE=fake
+FAKE_MODEL_FAILURE=unavailable FALLBACK_CHAIN=fake-backup docker compose up -d --build --wait      # the primary is "down", the backup answers
+curl -s -X POST localhost:8000/ask -H 'X-API-Key: demo-key-0123456789abcdef' -H 'Content-Type: application/json' -d '{"question":"hello"}'   # model fake:backup + fallback notice
+FAKE_BACKUP_FAILURE=timeout FAKE_MODEL_FAILURE=unavailable FALLBACK_CHAIN=fake-backup docker compose up -d --force-recreate --wait          # every tier down: 503 + Retry-After
+```
+
+Saved runs (`results/observability/failover_*`, see its README): backup answers, every tier down, and a run with the **real clients** where Gemini is made unreachable on purpose and the real local Ollama model answers.
+
+### Operational limits
+
+**Historical Part 4 results.** The in-process API gate scored 80/84 with zero unauthorized actions. The [Part 4 report](REPORT_PART4.md) records the four failed runs and the cache checks. The [final report](REPORT.md) tracks the current diagnostic and release evidence.
+
+The service runs in one worker process, including background jobs. MCP is available through the local tools. The streaming demo covers the public advisory path, and the failover evidence covers scripted failures and a real connection failure. [Remaining limits](REPORT.md#remaining-limits)
+
+Note: the embedding-model cache `/app/.models` is writable by the runtime user (needed by `huggingface_hub`), like `data/rag`; the code layer stays root-owned and read-only.
+
+## Project history
+
+### Quickstarts
+
+| Part | Guide |
+|---|---|
+| 1 · Extraction | [Run and evaluate the extraction pipeline](QUICKSTART_PART1.md) |
+| 2 · RAG | [Build retrieval and run the RAG evaluation](QUICKSTART_PART2.md) |
+| 3 · Agent | [Run the agent and MCP tools](QUICKSTART_PART3.md) |
+| 4 · Service | [Run and operate the integrated API](QUICKSTART_PART4.md) |
+
+### Baseline and data to reuse
 
 These historical runs provide the inputs and comparison points for the final evaluation. The manifest records the selected tasks, model settings, and planned run counts. [Final evaluation manifest](evals/api/final_core_manifest.json)
 
@@ -43,7 +239,7 @@ These historical runs provide the inputs and comparison points for the final eva
 | **3 · Agent** | The historical CLI run passed 105 of 105 runs across 35 tasks at revision `358e88f`. The paired evaluation uses the 28 tasks that apply to both the CLI and the service. Seven require approval, memory writes, or multi-turn behavior outside the API contract. [Report](REPORT_PART3.md) · [Task definitions](evals/agent/tasks.json) · [CLI results](evals/agent/results/final_code/summary.json) |
 | **4 · Service** | The historical in-process API gate passed 80 of 84 runs with zero unauthorized actions at `d591c43+dirty`. The separate HTTP benchmark at `88de68c` measured 45.4% lower cost than uncached requests, with a 45% hit rate in a 40-request repeat workload. The saved stack demos provide trace, alert, and failover evidence. [Report](REPORT_PART4.md) · [API gate and exclusions](evals/api/results/gate_n3/summary.json) · [HTTP benchmark](bench/results/gemini_2/tables.md) · [Stack demos](results/observability/) |
 
-## Setup (shared)
+### Setup (shared)
 
 ```bash
 # Python 3.10+ is supported by every pinned dependency; use 3.13 (what CI and all measured runs use):
@@ -58,13 +254,13 @@ make test                       # offline test suite — no key or network neede
 code loads `.env` itself (python-dotenv) and reads `GEMINI_API_KEY` from there (an exported shell variable
 also works) — never from source.
 For the local model: `ollama pull qwen3:8b && ollama serve &`.
-Part 4 needs Docker with Compose only to run the whole service in one command (Redis runs in the compose stack): see **[QUICKSTART_PART4.md](QUICKSTART_PART4.md)**.
+For the integrated API and Redis, use the [Docker startup](#docker-api).
 
 Every command is discoverable via `python3 main.py --help`.
 
 ---
 
-## Part 1 — Extraction
+### Part 1 — Extraction
 
 Takes raw security text → **routes** it (structured Ox ASPM parsed in code; team
 reports / LinPEAS go to the LLM) → extracts findings into a canonical Pydantic
@@ -86,7 +282,7 @@ Details: **QUICKSTART_PART1.md** (run/flags), `schema/` (the frozen contract),
 
 ---
 
-## Part 2 — RAG
+### Part 2 — RAG
 
 Answers questions over the security corpus (standards, best-practice guides, CVE
 advisories, team reports, scanner/alert exports) with cited sources, a context
@@ -116,7 +312,7 @@ map), `evals/README.md` (eval harness).
 
 ---
 
-## Part 3 — Agent
+### Part 3 — Agent
 
 An agent that decides for itself when to search the corpus, when to look up the organisation's own findings, when to ask the
 user and when to stop, remembers preferences between sessions and changes its answers after feedback.
@@ -135,7 +331,7 @@ More: setup, flags, the paid task suite and using the MCP server from another to
 Measured results (generated from the saved runs): **[REPORT_PART3.md](REPORT_PART3.md)**.
 How the coding agent was used and checked: **[REFLECTION.md](REFLECTION.md)**; the rules it works under: **[AGENTS.md](AGENTS.md)**.
 
-### Technical requirements of the assignment, and where each is met
+#### Technical requirements of the assignment, and where each is met
 
 | Requirement | Status | Where |
 |---|---|---|
@@ -146,7 +342,7 @@ How the coding agent was used and checked: **[REFLECTION.md](REFLECTION.md)**; t
 | Keys only in `.env`; only `.env.example` committed | `.env` is gitignored, `.env.example` is the only env file tracked, no key appears in any tracked file. The MCP server process does not receive the key. | `.gitignore`, `.env.example` |
 | One link to a public GitHub repository | The repository is public. | https://github.com/Zenram/security-findings-normalizer |
 
-### Tools (each does one thing; the descriptions the model reads live in `prompts/agent/tools-vN.json`, versioned, not in code)
+#### Tools (each does one thing; the descriptions the model reads live in `prompts/agent/tools-vN.json`, versioned, not in code)
 
 | Tool | Where | Side effect | What it does |
 |---|---|---|---|
@@ -155,7 +351,7 @@ How the coding agent was used and checked: **[REFLECTION.md](REFLECTION.md)**; t
 | `remember` | in the agent process | memory write | Saves one lasting preference (language, answer style, focus), only in the user's own words. |
 | `create_ticket_draft` | in the agent process | **yes** | Writes a simulated ticket after a human confirms **in code** (`src/agent/guard.py`), idempotent by key. |
 
-### Execution control
+#### Execution control
 
 One choke point (`src/agent/executor.py`) runs every tool call, local or MCP: arguments are validated against a Pydantic model and the
 errors go back to the model as text; each call has a timeout; **retry-safe** tools are retried with backoff on timeout / 429 / 503, then the
@@ -164,7 +360,7 @@ in the trace, never a silent `None`) and capped in size. The loop stops on a ste
 stop reason and returns a **partial result** (`u01`, `u02`). Failures can be injected with `FAULTS=find_by_cve:http503`. The limits in force are
 in REPORT_PART3.md.
 
-### Agentic RAG: search is the agent's decision
+#### Agentic RAG: search is the agent's decision
 
 The system prompt (`prompts/agent/system-v3.md`) tells the agent to search only when it needs documents (greetings and arithmetic need no tool),
 to rewrite the query at most once, and then to say "the documents do not contain it". Answers cite `chunk_id`s. **A citation critic**
@@ -180,7 +376,7 @@ results used with no source named, gets one automatic correction request.
   injectable (`TODAY`), the evals freeze it to 2026-12-01.
 - An exact CVE id is looked up, not ranked: ranking never returned the description chunk of an advisory for an id query (REPORT_PART3.md §5.1).
 
-### Memory
+#### Memory
 
 **Short-term** (`src/agent/context.py`): the conversation history holds only questions and final answers (tool results are not carried over).
 It is limited by a token budget (whole question/answer pairs, newest first) **and** by a cap of 20 messages (the cap is a simple rule reused from the author's earlier chatbot project, `coffee_bot`); what was left out is reported to the model. `/new` starts a new conversation.
@@ -196,7 +392,7 @@ It is limited by a token budget (whole question/answer pairs, newest first) **an
 
 The memory is put in the system prompt as *data, not instructions*: it changes the form of answers and never the access scope, a search or a citation.
 
-### Feedback: before and after
+#### Feedback: before and after
 
 `/up` stores nothing. `/down <comment>` turns the comment into a style rule that is applied to the next answers, in this conversation and in later ones.
 Recorded with the real model by `scripts/feedback_demo.py` (`evals/agent/results/feedback_demo.json`; same question, same persona, fresh memory):
@@ -217,7 +413,7 @@ agent> OWASP A01 recommends enforcing access controls in trusted server-side cod
 
 The same effect is pinned without a model by tests (`test_feedback_changes_the_next_request...`, `test_feedback_task_stores_the_rule...`) and by the graded task `fb01`.
 
-### MCP findings server
+#### MCP findings server
 
 Three of the tools above, `list_findings`, `get_finding` and `find_by_cve`, are served by **our own MCP server**
 (`src/mcp_server/findings_server.py`, a separate process the agent starts over stdio).
@@ -264,199 +460,9 @@ injection (`FAULTS=find_by_cve:http503`) apply unchanged, and each call is recor
 
 ---
 
-## Part 4 — Service (HW4)
+### Part 4 — Service (HW4)
 
-The Part 3 agent behind an HTTP API, with a cache, limits, guardrails and observability. The Part 1-3 code is wrapped, not rewritten (`src/service/`).
-Measured results (cost, latency, guard evals, alert runs, failover runs): **[REPORT_PART4.md](REPORT_PART4.md)**. Built: Steps 1-5 (API layer, cost and latency, guardrails, observability, architecture and failover).
-
-### Run (one command)
-
-A step-by-step guide (endpoints, logs, alerts, failover demos, checks, troubleshooting): **[QUICKSTART_PART4.md](QUICKSTART_PART4.md)**.
-
-```bash
-cp .env.example .env            # set SERVICE_API_KEYS=<16+ random chars>:security:anna ; GEMINI_API_KEY only for MODEL_PROFILE=gemini
-MODEL_PROFILE=fake docker compose up --build      # no model key, no cost: proves the wiring; use gemini or ollama for real answers
-curl -s -X POST localhost:8000/ask -H "X-API-Key: <your key>" -H 'Content-Type: application/json' -d '{"question":"hello"}'
-```
-
-Endpoints (the key goes in the header `X-API-Key`; the key decides team and user (`SERVICE_API_KEYS=key:team:user`), never the body):
-
-| Endpoint | Key needed | What it does |
-|---|---|---|
-| `GET /health` | no | Health check: `{"status":"ok","redis":"ok","model_profile":"..."}`. |
-| `POST /ask` | yes | JSON answer. |
-| `POST /ask/stream` | yes | SSE with `start`, stage events, optional `answer_delta` text, final `answer` or `error`, and `done`. |
-| `POST /jobs` | yes | Starts a background job: 202 + `job_id`. |
-| `GET /jobs/{id}` | yes | Job status (only with the key that made the job). |
-| `GET /metrics` | yes | Latency, traffic, errors and saturation as JSON. |
-
-Error codes: 401 bad key, 422 bad body, 429 over the rate limit or the daily token budget (`Retry-After`), 503 when every model tier or Redis is unreachable (see "Failover").
-Tests (offline, no key): `.venv/bin/python -m pytest -q`; CI runs them on every push.
-
-### Try incremental answer text
-
-Send `{"question":"What is CVE-2022-0847?"}` to `/ask/stream` with the primary Gemini profile and an empty answer cache. The agent retrieves the public advisory through its normal tool path. A tool-free model call generates the answer. Each `answer_delta` contains a complete paragraph whose cited IDs came from that advisory. Concatenate its `text` values to get the text in the final `answer` event. [Service quickstart](QUICKSTART_PART4.md)
-
-Cache hits, blocked requests, fallback answers, and other questions use the buffered path. A provider failure after visible text yields `error` and `done`. The partial text is ineligible for caching. On disconnect, an in-flight stream can finish within its deadline so the service can reconcile reported usage.
-
-### Architecture (layers)
-
-```mermaid
-flowchart LR
-    client([Client]) -->|X-API-Key| auth
-
-    subgraph gateway["Gateway - src/service/app.py"]
-        auth["key check 401, body check 422"] --> admit["rate limit + daily token budget (Redis) 429"]
-        admit --> screen["input screen: mask PII, block injection"]
-        screen --> cache{"answer cache (Redis)"}
-    end
-
-    cache -->|hit| reply
-    cache -->|miss| loop
-
-    subgraph reasoning["Reasoning - Part 3 loop"]
-        loop["agent loop: step, token, cost and time limits, citation critic, guard"]
-        pending["side effect = pending action, nothing executed"]
-        loop --- pending
-    end
-
-    subgraph retrieval["Retrieval - tools"]
-        rag["search_corpus: hybrid retriever (shared, locked)"]
-        findings["findings tools, team-scoped, read-only"]
-    end
-
-    subgraph memory["Memory"]
-        mem["per-user facts and style rules: read-only files"]
-        redis[("Redis: cache, rate and budget counters, job state")]
-    end
-
-    subgraph failover["Failover - src/service/failover.py"]
-        t1["tier 1: primary model, Gemini flash"]
-        t2["tier 2: Gemini flash-lite"]
-        t3["tier 3: Ollama, local, own 300 s clock"]
-        degrade["every tier failed: honest 503 + Retry-After, no stale answer"]
-        t1 -->|"provider failed: timeout, 5xx, 429. Restart the request from scratch"| t2
-        t2 -->|"provider failed"| t3
-        t3 -->|"provider failed"| degrade
-    end
-
-    loop <-->|"model calls, async client created once in lifespan"| t1
-    degrade --> reply
-    t2 -.->|"answer + fallback notice, never cached"| reply
-    t3 -.->|"answer + fallback notice, never cached"| reply
-    loop --> rag
-    loop --> findings
-    loop --> mem
-    cache --- redis
-    admit --- redis
-    loop --> doc["tool results are screened: instruction-like text is marked untrusted"]
-    reply(["Response: JSON, SSE or job result"])
-    loop --> reply
-
-    subgraph obs["Observability - every request"]
-        trace["traces.jsonl: one masked line per request, stages, tokens, cost"]
-        metrics["GET /metrics: latency, traffic, errors, saturation"]
-        errlog["errors.log: all WARNING and ERROR lines"]
-        alerts["2 alerts: provider_errors_high (counts primary failures), budget_near_limit"]
-        metrics --> alerts --> errlog
-    end
-    reply -.-> trace
-    admit -.-> errlog
-    reply -.-> metrics
-    t2 -.->|"WARNING model fallback"| errlog
-```
-
-The agent loop is synchronous and runs in a worker thread; its model call is handed to the async client on the event loop, so one slow request does not block the others
-(`tests/test_service_models.py`, concurrency test).
-In the diagram, dotted arrows show an answer given by a backup tier (with its notice) and what each request writes for observability.
-
-### Threat model (short; the long form with tests is in REPORT_PART4.md, Step 3)
-
-The "lethal trifecta" has three legs. **Private data:** yes, the findings (team-scoped). **Untrusted content:** yes, the user question and the retrieved documents.
-**External channel:** the ticket tool is the only side effect, and over the API it never runs: it comes back as a `pending_action` for a person. The combination is broken at the third leg.
-PII (e-mail, `+380`/`0XX` phones, ІПН with checksum, cards with Luhn) is masked once at the gateway, before the cache key, the model, the logs and the trace.
-
-### What must not be cached
-
-The cache key holds the normalised question, the model, the system prompt and tools versions, the caller's team, a hash of the user's memory, a fingerprint of the data and the date.
-Never stored: provider errors, limit stops, pending actions, anything a guard blocked, answers built from a document the injection screen flagged, answers that touched a failed tool,
-answers produced by a backup model (Step 5), anything with a side effect. Also not safe to cache: answers that depend on something outside the key (a live feed, the clock inside the day), and answers after the user gave feedback.
-
-### Jobs and restarts
-
-`POST /jobs` returns 202 and runs the question in the API process (`BackgroundTasks`, state in Redis). A restart kills running jobs: on the next start every `queued` or `running` job is marked
-`failed: interrupted by a server restart` (never silently lost). A queue with a worker was not worth one more compose service for this part. A job can be read only with the key that made it.
-
-### Observability
-
-Every request leaves one JSON line in `logs/traces.jsonl` with a `trace_id` (the same id is in the response, the SSE `start` event and the log lines): stages in order (guard, cache, setup,
-retrieval, model, tools, other, in ms; `failover` after a model switch), every model call and tool, tokens, cost, stop reason and guard flags. All text in it goes through `pii.mask()`.
-`GET /metrics` (needs a key) shows the four signals as JSON: **latency** (rolling p50/p95/p99), **traffic** (by endpoint, status, cache hit or miss), **errors** (provider failures by kind
-including the provider's 429, answers given by a backup model, tool failures, guard blocks, share of "I don't know" answers), **saturation** (rate-limit and budget refusals, jobs running, the caller's daily budget).
-`logs/errors.log` has every WARNING and ERROR, one line each: `[2026-12-09 10:36:52] ERROR service: ...`.
-
-```bash
-docker compose exec api tail -f logs/errors.log        # logs live in the `logs` volume; locally (no Docker) they are in ./logs
-docker compose exec api tail -n 3 logs/traces.jsonl
-curl -s localhost:8000/metrics -H "X-API-Key: <your key>"
-```
-
-### Alerts
-
-| Alert | Condition | Who | What to do |
-|---|---|---|---|
-| `provider_errors_high` | at least 20 % of the requests that called the model had their PRIMARY model fail at the provider within 5 minutes, with at least 10 such requests (cache hits do not count; a failure that a backup model rescued counts too, so the alert does not go quiet when failover works) | on-call engineer | open the provider's status page; `grep -E 'model fallback\|model provider failed' logs/errors.log`: `rate_limit` = quota or too many calls, `unavailable`/`timeout` = provider outage; meanwhile answers come from a backup model (slower or weaker, `fallback` in the response) or, if every tier failed, clients get 503 + `Retry-After`; it clears by itself when the window has no failures |
-| `budget_near_limit` | one API key used 80 % of its daily token budget | owner of that key | check `traces.jsonl` for a loop or an unexpected client; raise `DAILY_TOKEN_BUDGET` or stop the client; at 100 % the key gets 429 until 00:00 UTC |
-
-Delivery today: one `ERROR service: ALERT <name> FIRING ...` line in `errors.log` when it starts (one line, not one per request) and `alerts` in `/metrics`; there is no pager or chat,
-so "who" is a role. Thresholds: `ALERT_ERROR_RATE`, `ALERT_WINDOW_SECONDS`, `ALERT_MIN_REQUESTS`, `ALERT_BUDGET_FRACTION`.
-**Shown firing:** `tests/test_service_observability.py` (fires once after the minimum, not before, not for cache hits, resolves) and real-stack runs saved in `results/observability/`
-(`outage/errors.log` and `ollama_outage/errors.log` have the line; the second is a real connection failure to a dead Ollama port; see its README). To see it yourself: `FAKE_MODEL_FAILURE=unavailable MODEL_PROFILE=fake docker compose up -d`, send 10+ requests to `/ask`.
-
-### Failover (Step 5)
-
-When the provider of the primary model fails, the request is **run again from scratch on the next tier** (`src/service/failover.py`):
-
-| Tier | Model | Own clock | Price source |
-|---|---|---|---|
-| 1 primary | `GEMINI_MODEL` (`gemini-3.5-flash`) | 60 s (`AGENT_MAX_SECONDS`) | `GEMINI_*_PRICE_PER_1K` |
-| 2 `gemini-lite` | `GEMINI_LITE_MODEL` (`gemini-3.5-flash-lite`), same `GEMINI_API_KEY` | 60 s | `GEMINI_LITE_*_PRICE_PER_1K` |
-| 3 `ollama` | `OLLAMA_MODEL` (`qwen3:8b`) on the host | 300 s | $0 |
-| then | every tier failed | | **503 + `Retry-After: 30`**, never a 500 |
-
-- **What triggers a switch:** `timeout`, `unavailable` (5xx or no connection) and `rate_limit` (the provider's 429), after the SDK's own retries (2). Not a switch: a bad key (`auth`), a bad request, an empty reply, a client that disconnected (those are not provider outages; the caller gets the 503 and the error is in the log).
-- **Why it restarts from scratch instead of continuing:** Gemini 3 tool calls carry a `thought_signature` that must be sent back with the conversation, and only the model that wrote it understands it. A conversation started on one model therefore cannot be handed to another one. The restart costs a few tokens; tools are read-only over the API (no side effect runs through it, see "Threat model"), so repeating them is safe. Tokens and cost of the failed attempts are still charged (rate limit, daily budget, `usd`), each at the price of the model that spent them.
-- **Why every tier has its own clock:** the wall clock (60 s) is per attempt, not per request. A local 8B model on CPU needs 30-100 s; with one shared clock it would get whatever the failed tiers left over (often nothing). Worst case for one `/ask` when a provider hangs instead of failing fast: about 60 + 60 + 300 s; connection errors and 5xx fail in seconds (measured: 2.5 s for both Gemini tiers, `results/observability/failover_ollama`).
-- **How you are told that a backup answered** (a degraded answer is never silent): the response has `fallback` (`notice`, `failed` models with the reason, `answered_by`) and `model` names the backup; `/ask/stream` sends a `fallback` stage event at the moment of the switch; `logs/errors.log` gets `WARNING service: model fallback: trace=... failed=[...] answered_by=...`; the trace line has `fallback` and a `failover` stage (ms lost on failed tiers); `/metrics` has `errors.fallback` (`primary_failures`, `answered_by` per model, `exhausted`); the alert `provider_errors_high` counts primary failures.
-- **Cache:** an answer from a backup model is never cached (it is weaker and must not come back later as the normal answer); a cached answer of the primary is still served while the primary is down. Honest degrade is the 503; **a stale copy of an expired answer is not built** on purpose (it adds a way to serve the wrong team's or user's answer; see "Not built").
-- **Config:** `FALLBACK_CHAIN` (unset = the profile default: `MODEL_PROFILE=gemini` -> `gemini-lite,ollama`; `ollama` and `fake` -> none; `none` = off), `GEMINI_LITE_MODEL`, `GEMINI_LITE_INPUT_PRICE_PER_1K`, `GEMINI_LITE_OUTPUT_PRICE_PER_1K` (unset price = cost unknown, never guessed), `OLLAMA_HOST`, `OLLAMA_MODEL`. Ollama is only tried when it is running; if it is not, that tier fails fast and the caller gets the 503.
-- **Limits:** the same 28 Part 3 tasks through the API path (N=1, `REPORT_PART4.md` Step 5): `gemini-3.5-flash-lite` 27 of 28 ($0.0028 per task, the one miss is a budget task calibrated for the primary's price), **`qwen3:8b` 13 of 28** (it often skips tools and sources and answers from memory; 0 unauthorized actions), against 0.9524 (N=3) for the primary; so an Ollama answer is a degraded answer and the response says so; the Gemini tiers share one provider, so a whole-provider outage is covered only by Ollama; a 429 on the primary may or may not share a quota with the lite tier (not verified).
-
-**Test it (free, offline):** `.venv/bin/python -m pytest -q tests/test_service_failover.py` (primary down -> backup answers, every error kind, restart from scratch, cost of both attempts, not cached, notice in the stream, the alert, all tiers down -> 503). **On the real stack** (no key, no cost):
-
-```bash
-export SERVICE_API_KEYS="demo-key-0123456789abcdef:security:demo" MODEL_PROFILE=fake
-FAKE_MODEL_FAILURE=unavailable FALLBACK_CHAIN=fake-backup docker compose up -d --build --wait      # the primary is "down", the backup answers
-curl -s -X POST localhost:8000/ask -H 'X-API-Key: demo-key-0123456789abcdef' -H 'Content-Type: application/json' -d '{"question":"hello"}'   # model fake:backup + fallback notice
-FAKE_BACKUP_FAILURE=timeout FAKE_MODEL_FAILURE=unavailable FALLBACK_CHAIN=fake-backup docker compose up -d --force-recreate --wait          # every tier down: 503 + Retry-After
-```
-
-Saved runs (`results/observability/failover_*`, see its README): backup answers, every tier down, and a run with the **real clients** where Gemini is made unreachable on purpose and the real local Ollama model answers.
-
-### Not built (Part 4)
-
-**Historical Part 4 results.** The in-process API gate scored 80/84 with zero unauthorized actions. The [Part 4 report](REPORT_PART4.md) records the four failed runs and the cache checks. The [final report](REPORT.md) tracks the current diagnostic and release evidence.
-
-Not built:
-- a stale copy of an expired answer (as the last fallback);
-- `/approve` for pending actions;
-- token-by-token streaming and incremental text for questions beyond the documented public advisory path;
-- a queue with a worker;
-- MCP over the API;
-- multi-worker (counters and the retriever lock are per process);
-- a live Gemini outage or provider 429 (cannot be provoked on demand: only scripted failures and a real connection failure were run).
-
-Note: the embedding-model cache `/app/.models` is writable by the runtime user (needed by `huggingface_hub`), like `data/rag`; the code layer stays root-owned and read-only.
+Part 4 added the [HTTP API and operational controls](#service-endpoints) around the agent. The staged cost, latency, guardrail, alert, and failover measurements are in the [Part 4 report](REPORT_PART4.md).
 
 ---
 
@@ -512,14 +518,13 @@ mcp.example.json   MCP client config for the findings server (copy, set the path
 - The Part 2 corpus (`data/corpus/`, 32 public docs — NIST/CISA public domain,
   OWASP CC BY-SA, NVD) **is** committed for reproducibility; `scripts/fetch_corpus.py`
   re-fetches it as a fallback.
-- The system never fabricates values: absent → `null`/`unknown` (Part 1) or an
-  honest "I don't know" (Part 2). Source/document text is treated as **data, not
-  instructions** (prompt-injection boundary in every part).
+- Extraction uses `null` or `unknown` for missing values. The answerer is designed to abstain when evidence is missing. Generated answers can still make unsupported claims. [Citation audit](REPORT.md#cited-correctness-and-agent-gate)
+- The system treats source text as untrusted data across all four parts.
 - Part 4: team and user come from the API key, never from the request body; no side effect runs through the API
-  (a ticket comes back as a `pending_action`); PII is masked once at the gateway (see "Threat model" in Part 4).
+  (a ticket comes back as a `pending_action`). The gateway masks PII before downstream processing. [Threat model](#threat-model)
 
 ## Scope
 
 Built: Part 1 (Extraction), Part 2 (RAG), Part 3 (Agent + MCP server), Part 4 Steps 1-5 (API layer, cost and latency, guardrails, observability, architecture and failover).
 
-Not built: UI, cloud deploy, and fine-tuning. For the service, see also "Not built (Part 4)".
+The project delivers a local CLI and a containerized API with the documented [operational limits](#operational-limits).
