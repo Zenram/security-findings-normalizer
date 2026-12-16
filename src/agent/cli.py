@@ -17,10 +17,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import time
 from contextlib import nullcontext
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
@@ -99,6 +101,7 @@ def show_chat_turn(trace: dict, *, out, console: Console | None) -> None:
 
 
 DEFAULT_USER = "vlad"                               # same default as `make` (AGENT_USER)
+OLLAMA_CHAT_MAX_SECONDS = 180.0
 CHAT_LOG_DIR = REPO_ROOT / "outbox" / "chats"      # gitignored; one JSONL file per user, one line per turn
 CHAT_HELP = ("/up                 the last answer was good (stores nothing)\n"
              "/down <comment>     the last answer was bad: your comment becomes a style rule for the next answers\n"
@@ -234,10 +237,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--verbose", action="store_true", help="show tool steps and partial source IDs in chat")
     args = ap.parse_args(argv)
 
-    limits = Limits.from_env()
-    if args.max_steps is not None:
-        limits = Limits(**{**limits.as_dict(), "max_steps": args.max_steps})
     model = make_chat_model(args.model)
+    limits = Limits.from_env()
+    if args.chat and model.name.startswith("ollama:") and not os.environ.get("AGENT_MAX_SECONDS"):
+        limits = replace(limits, max_seconds=OLLAMA_CHAT_MAX_SECONDS)
+    if args.max_steps is not None:
+        limits = replace(limits, max_steps=args.max_steps)
     console = Console(markup=False, highlight=False, emoji=False, soft_wrap=True) if args.chat else None
     interactive = sys.stdin.isatty()
     status = console.status("Thinking…") if console is not None and console.is_interactive and interactive else None

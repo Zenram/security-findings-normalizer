@@ -512,6 +512,39 @@ def test_chat_survives_ctrl_c_at_the_prompt_and_during_a_turn(tmp_path):
     assert record["question"] == "follow-up" and record["stop"] == "answered"
 
 
+@pytest.mark.parametrize(
+    "provider, chat, override_seconds, override_usd, expected_seconds, expected_usd",
+    [
+        ("ollama", True, None, None, 180, 0.05),
+        ("gemini", True, None, None, 60, 0.05),
+        ("ollama", False, None, None, 60, 0.05),
+        ("ollama", True, "90", "0.08", 90, 0.08),
+    ],
+)
+def test_agent_cli_limits(monkeypatch, provider, chat, override_seconds, override_usd, expected_seconds, expected_usd):
+    from src.agent import cli
+
+    monkeypatch.delenv("AGENT_MAX_SECONDS", raising=False)
+    monkeypatch.delenv("AGENT_MAX_USD", raising=False)
+    if override_seconds is not None:
+        monkeypatch.setenv("AGENT_MAX_SECONDS", override_seconds)
+    if override_usd is not None:
+        monkeypatch.setenv("AGENT_MAX_USD", override_usd)
+
+    session = Mock()
+    session.ask.return_value = {}
+    build_session = Mock(return_value=session)
+    monkeypatch.setattr(cli, "build_session", build_session)
+    monkeypatch.setattr(cli, "chat_loop", Mock())
+    monkeypatch.setattr(cli, "make_chat_model", lambda name: ScriptedModel([], name=f"{name}:test"))
+
+    mode = ["--chat"] if chat else ["--json", "hello"]
+    assert cli.main(["--model", provider, "--no-memory", *mode]) == 0
+    limits = build_session.call_args.kwargs["limits"]
+    assert limits.max_seconds == expected_seconds
+    assert limits.max_usd == expected_usd
+
+
 # ====================================================================== exact CVE lookup and critic mentions
 
 class RetrieverWithChunks(FakeRetriever):
