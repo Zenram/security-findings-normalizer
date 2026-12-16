@@ -27,8 +27,11 @@ Set `MODEL_PROFILE` to `fake` for a fixed response without a model key, `gemini`
 Install the Python dependencies per the quickstart and set `GEMINI_API_KEY` in `.env` for the default Gemini model. The chat runs directly in your terminal without Docker or Redis.
 
 ```bash
-make agent-chat TEAM=data AGENT_USER=reviewer
+make agent-chat TEAM=security AGENT_USER=reviewer
 ```
+
+- `TEAM` sets which internal findings the chat can see. The default `security` can see all findings. `data`, `dev`, and `devops` see their own team's findings. Public CVE advisories are available to every team.
+- `AGENT_USER` is your local chat nickname. Reuse it to load your saved preferences in later sessions.
 
 For local chat, start Ollama with `qwen3:8b` available and prefix the command with `AGENT_MODEL=ollama`. Type `/quit` to exit. [Agent quickstart with setup and chat commands](QUICKSTART_PART3.md)
 
