@@ -14,6 +14,7 @@ import httpx
 import pytest
 import uvicorn
 
+from src.agent.config import today
 from src.agent.llm import ModelCallError
 from src.service.deps import get_model
 from src.service.models import AsyncOpenAICompatClient, BridgeChatModel, FakeAsyncClient, FakeBackupClient, Tier
@@ -61,7 +62,7 @@ def test_stream_has_start_stage_events_answer_and_done_in_order():
 def test_stream_announces_tools_and_the_guard():
     ticket = {"finding_id": "aspm__ox_issues_active_sanitized__row3:0", "subject": "Patch OpenSSL on data_app_2",
               "description": "Upgrade the vulnerable OpenSSL package on data_app_2.", "priority": "high",
-              "due_date": "2026-12-15", "assignee_team": "Data"}
+              "due_date": today(), "assignee_team": "Data"}
     script = lambda: ScriptedModel([reply(calls=[("search_corpus", {"query": "least privilege"})]),  # noqa: E731
                                     reply(calls=[("create_ticket_draft", ticket)]), reply(content="needs approval")])
     with make_client(retriever=FakeRetriever()) as c:
