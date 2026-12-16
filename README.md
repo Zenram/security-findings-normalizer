@@ -6,31 +6,31 @@ A security engineer triaging a vulnerability needs to decide whether an owned sy
 
 Offline, a parser handles structured export rows and an extraction model turns free-text reports into the same findings schema. At request time, an exact CVE lookup handles matching and team scope. For a question that also asks what the vulnerability means, the agent retrieves the relevant advisory passage and combines it with the visible finding. The analyst can inspect the evidence for both claims before deciding what to verify on the asset.
 
-## Run (one command)
+## Run
 
-From the repository root, use Docker with Compose. The first build downloads dependencies and the retrieval model. The free `fake` profile gives a fixed response so you can try the API and Redis without a model key.
+Run either option from the repository root.
+
+### Docker API
+
+Docker Compose starts the HTTP API and Redis. The first build downloads dependencies and the retrieval model.
 
 ```bash
 KEY=$(openssl rand -hex 24)
 export SERVICE_API_KEYS="${KEY}:security:reviewer" MODEL_PROFILE=fake
 docker compose up -d --build --wait
-curl -fsS http://127.0.0.1:8000/health
-curl -fsS -X POST http://127.0.0.1:8000/ask \
-  -H "X-API-Key: ${KEY}" -H 'Content-Type: application/json' \
-  -d '{"question":"What is least privilege?"}'
 ```
 
-The health check reports `redis: ok` and `model_profile: fake`. For generated answers with citations, configure Gemini or local Ollama. The complete service guide covers credentials, model profiles, example requests, logs and cleanup. [Service quickstart](QUICKSTART_PART4.md)
+Set `MODEL_PROFILE` to `fake` for a fixed response without a model key, `gemini` for live answers with a paid API key, or `ollama` for live answers from Ollama running on the host. [Service quickstart with setup and example requests](QUICKSTART_PART4.md)
 
-## Evaluation criteria
+### Terminal chat
 
-| Criterion | Points | Where to review the evidence |
-|---|---:|---|
-| Бізнес-проблема і обґрунтування | 12 | [Problem and approach](#problem-and-approach) · [Triage example](#try-a-triage-question) · [Usefulness metric](#how-we-measure-usefulness) |
-| Оформлення і README | 10 | [One-command startup](#run-one-command) · [Architecture](#architecture-layers) · [Results and limits](#results-and-limits) |
-| Production-фічі | 12 | [API endpoints](#service-endpoints) · [Live Gemini stream](results/final_core/live_stream_capture.json) · [Compose evidence for cache, rate limiting, jobs and failover](results/final_core/compose_candidate.json) · [Merged CI](https://github.com/Zenram/security-findings-normalizer/actions/runs/49577903684) |
-| Observability, моніторинг, безпека | 10 | [Trace and metrics](#observability) · [Alert conditions, actions and firing evidence](#alerts) · [Guardrails, PII masking and access checks](REPORT.md#guard-and-access-checks) |
-| Якість і цілісність | 6 | [Release evals and citation audit](REPORT.md#cited-correctness-and-agent-gate) · [Failures and impact](REPORT.md#representative-failures-and-impact) · [HTTP latency and cost per 1,000](REPORT.md#measured-cost-and-latency) |
+Install the Python dependencies per the quickstart and set `GEMINI_API_KEY` in `.env` for the default Gemini model. The chat runs directly in your terminal without Docker or Redis.
+
+```bash
+make agent-chat TEAM=data AGENT_USER=reviewer
+```
+
+For local chat, start Ollama with `qwen3:8b` available and prefix the command with `AGENT_MODEL=ollama`. Type `/quit` to exit. [Agent quickstart with setup and chat commands](QUICKSTART_PART3.md)
 
 ## Try a triage question
 
@@ -85,7 +85,7 @@ Offline ingestion prepares the findings snapshot and search index. At request ti
 | Live HTTP benchmark | 6/6 completed, all cache misses. Recorded cost was $23.65 per 1,000 attempted requests. |
 | Live incremental text | Three cited paragraphs arrived on the primary Gemini profile during an uncached public advisory lookup. |
 
-The report records the exact release revision, failure traces, latency sample sizes, and measurement conditions. It also describes the scope of incremental streaming and the alert delivery verified through service logs and metrics. [Final report and remaining limits](REPORT.md#remaining-limits)
+The report records the release revision, failure traces, measurement conditions, and limits for streaming and alert delivery. [Final report](REPORT.md) · [CI on the merged core submission](https://github.com/Zenram/security-findings-normalizer/actions/runs/49577903684)
 
 ## Service endpoints
 
@@ -226,7 +226,7 @@ make test                       # offline test suite — no key or network neede
 code loads `.env` itself (python-dotenv) and reads `GEMINI_API_KEY` from there (an exported shell variable
 also works) — never from source.
 For the local model: `ollama pull qwen3:8b && ollama serve &`.
-For the integrated API and Redis, use the [Docker startup](#run-one-command).
+For the integrated API and Redis, use the [Docker startup](#docker-api).
 
 Every command is discoverable via `python3 main.py --help`.
 
@@ -490,9 +490,8 @@ mcp.example.json   MCP client config for the findings server (copy, set the path
 - The Part 2 corpus (`data/corpus/`, 32 public docs — NIST/CISA public domain,
   OWASP CC BY-SA, NVD) **is** committed for reproducibility; `scripts/fetch_corpus.py`
   re-fetches it as a fallback.
-- The system never fabricates values: absent → `null`/`unknown` (Part 1) or an
-  honest "I don't know" (Part 2). Source/document text is treated as **data, not
-  instructions** (prompt-injection boundary in every part).
+- Extraction uses `null` or `unknown` for missing values. The answerer is designed to abstain when evidence is missing. Generated answers can still make unsupported claims. [Citation audit](REPORT.md#cited-correctness-and-agent-gate)
+- The system treats source text as untrusted data across all four parts.
 - Part 4: team and user come from the API key, never from the request body; no side effect runs through the API
   (a ticket comes back as a `pending_action`). The gateway masks PII before downstream processing. [Threat model](#threat-model)
 
