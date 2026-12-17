@@ -27,7 +27,6 @@ from functools import partial
 from pathlib import Path
 
 from rich.console import Console
-from rich.markdown import Markdown
 from rich.status import Status
 
 from src.config import REPO_ROOT
@@ -39,6 +38,7 @@ from src.agent.llm import make_chat_model
 from src.agent.memory import MEMORY_DIR, MemoryStore
 from src.agent.runtime import DEFAULT_SYSTEM_VERSION, DEFAULT_TOOLS_VERSION, build_session
 from src.mcp_server.models import CALLERS
+from src.terminal import show_answer, terminal_input
 
 
 def ask_person(name: str, args: dict, *, status: Status | None = None) -> bool:
@@ -81,12 +81,7 @@ def show(trace: dict, *, out=print) -> None:
 def show_chat_turn(trace: dict, *, out, console: Console | None) -> None:
     out("\nAgent:")
     if trace["answer"] is not None:
-        # Security: keep model-supplied terminal controls out of the display.
-        answer = re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", trace["answer"])
-        if console is not None and console.is_terminal:
-            console.print(Markdown(answer, hyperlinks=False))
-        else:
-            out(answer)
+        show_answer(trace["answer"], console=console, out=out)
     elif pending := trace["pending_action"]:
         out(f"{pending['tool']} needs your approval in an interactive terminal.")
         for name, value in pending["args"].items():
@@ -110,33 +105,6 @@ CHAT_HELP = ("/up                 the last answer was good (stores nothing)\n"
              "/forget             delete everything remembered about you\n"
              "/quit               leave\n"
              "Ctrl+C              clear the current input or interrupt the current turn")
-
-
-def terminal_input():
-    """Enable line editing and keep prompt history local to this process."""
-    try:
-        import readline
-    except ImportError:
-        return input
-
-    editline = "libedit" in (readline.__doc__ or "")
-    for modifier in (3, 5):  # Option/Alt and Ctrl in terminals using CSI modifiers.
-        if editline:
-            readline.parse_and_bind(rf'bind "\e[1;{modifier}D" ed-prev-word')
-            readline.parse_and_bind(rf'bind "\e[1;{modifier}C" em-next-word')
-        else:
-            readline.parse_and_bind(rf'"\e[1;{modifier}D": backward-word')
-            readline.parse_and_bind(rf'"\e[1;{modifier}C": forward-word')
-    # Security: preserve chat input history without recording ticket approval responses.
-    readline.set_auto_history(False)
-
-    def read(prompt: str) -> str:
-        line = input(prompt)
-        if line.strip():
-            readline.add_history(line)
-        return line
-
-    return read
 
 
 def log_turn(user: str, trace: dict, directory: Path = CHAT_LOG_DIR) -> None:
