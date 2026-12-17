@@ -10,27 +10,38 @@ Offline, a parser handles structured exports and a model extracts findings from 
 
 ## Run
 
-Run either option from the repository root.
+Run these commands from the repository root.
 
 ### Docker API
 
 With Docker running, use Compose to start the API and Redis on `127.0.0.1:8000`. The first build downloads dependencies and the retrieval model. This smoke test uses the `fake` profile, which returns a fixed response without a provider key.
 
 ```bash
-KEY=$(openssl rand -hex 24)
-export SERVICE_API_KEYS="${KEY}:security:reviewer" MODEL_PROFILE=fake
-docker compose up -d --build --wait
-
+MODEL_PROFILE=fake docker compose up -d --build --wait
 curl -fsS http://127.0.0.1:8000/health
-curl -fsS http://127.0.0.1:8000/ask \
-  -H "X-API-Key: ${KEY}" \
+API_CHAT_TOKEN=$(docker compose exec -T api python -m src.service.admin claim-bootstrap)
+export API_CHAT_TOKEN
+printf 'Authorization: Bearer %s\n' "$API_CHAT_TOKEN" | curl -fsS http://127.0.0.1:8000/ask \
+  -H @- \
   -H 'Content-Type: application/json' \
   -d '{"question":"What is least privilege?"}'
 ```
 
-The health response should show `redis: ok`. The authenticated answer includes a `trace_id`. Run `docker compose down` in the same shell to stop the stack.
+The health response should show `redis: ok`. The authenticated answer includes a `trace_id`. Claim the initial Security RW token once on a fresh stack. For a stack you already initialized, use an issued token. [Token management](wiki/api-token-management.md)
 
 For generated answers, use `MODEL_PROFILE=gemini` with `GEMINI_API_KEY` in `.env` (paid) or `MODEL_PROFILE=ollama` with Ollama running on the host. [Service quickstart and profile setup](QUICKSTART_PART4.md)
+
+### API terminal chat
+
+Keep the Docker stack running and start the chat in the same shell so it can use the exported `API_CHAT_TOKEN`.
+
+```bash
+python3.13 -m venv .venv
+make install
+make api-chat
+```
+
+Type a question, press Ctrl+C to interrupt a request, or enter `/quit` to exit. Each question runs independently, and the token determines which findings are visible. To enter a token at a hidden prompt, run `.venv/bin/python -m src.service.cli --api-token`. Run `docker compose down` to stop the stack when you finish. [API terminal chat quickstart](wiki/api-chat-quickstart.md)
 
 ### Terminal chat
 
@@ -119,20 +130,21 @@ The six-request HTTP benchmark measured sequential requests. The alert demo veri
 
 ## Service endpoints
 
-Pass the credential in `X-API-Key`. The server reads the caller's team and user from its `SERVICE_API_KEYS` mapping.
+Pass an issued credential in `Authorization: Bearer`. The service resolves the caller’s team, user, and access from the token registry. Use the local `src.service.admin` command to issue, list, or revoke tokens. [Token management](wiki/api-token-management.md)
 
-| Endpoint | Key needed | What it does |
+| Endpoint | Token required | What it does |
 |---|---|---|
 | `GET /health` | no | Health check: `{"status":"ok","redis":"ok","model_profile":"..."}`. |
 | `POST /ask` | yes | JSON answer. |
 | `POST /ask/stream` | yes | SSE with `start`, stage events, optional `answer_delta` text, final `answer` or `error`, and `done`. |
 | `POST /jobs` | yes | Starts a background job: 202 + `job_id`. |
-| `GET /jobs/{id}` | yes | Job status (only with the key that made the job). |
-| `GET /metrics` | yes | Latency, traffic, errors and saturation as JSON. |
+| `GET /jobs/{id}` | Submitting token | Job status. |
+| `GET /metrics` | Security RO or RW | Latency, traffic, errors and saturation as JSON. |
+| `GET /auth/me` | Any issued token | Token ID, user, team and access level. |
 
-The gateway returns 401 for missing or invalid credentials, 422 for an invalid request body, and 429 with `Retry-After` when a limit is reached. [Provider failover](#failover-step-5)
+The gateway returns 401 for missing or invalid credentials, 403 for insufficient privileges, 422 for an invalid request body, and 429 with `Retry-After` when a limit is reached. [Provider failover](#failover-step-5)
 
-Run `make test` for the offline suite. CI runs it on every push.
+Run `make test` for the offline suite. CI runs it on every push. [Service wiki](wiki/README.md)
 
 ### Try incremental answer text
 
@@ -158,14 +170,14 @@ The cache key incorporates the normalized question, model, system prompt and too
 
 Every request leaves one JSON line in `logs/traces.jsonl` with a `trace_id` (the same id is in the response, the SSE `start` event and the log lines): stages in order (guard, cache, setup,
 retrieval, model, tools, other, in ms; `failover` after a model switch), every model call and tool, tokens, cost, stop reason and guard flags. All text in it goes through `pii.mask()`.
-`GET /metrics` (needs a key) shows the four signals as JSON: **latency** (rolling p50/p95/p99), **traffic** (by endpoint, status, cache hit or miss), **errors** (provider failures by kind
+`GET /metrics` shows four signals as JSON to Security tokens: **latency** (rolling p50/p95/p99), **traffic** (by endpoint, status, cache hit or miss), **errors** (provider failures by kind
 including the provider's 429, answers given by a backup model, tool failures, guard blocks, share of "I don't know" answers), **saturation** (rate-limit and budget refusals, jobs running, the caller's daily budget).
 `logs/errors.log` has every WARNING and ERROR, one line each: `[2026-12-09 10:36:52] ERROR service: ...`.
 
 ```bash
 docker compose exec api tail -f logs/errors.log        # logs live in the `logs` volume; locally (no Docker) they are in ./logs
 docker compose exec api tail -n 3 logs/traces.jsonl
-curl -s localhost:8000/metrics -H "X-API-Key: <your key>"
+printf 'Authorization: Bearer %s\n' "$API_CHAT_TOKEN" | curl -fsS -H @- http://127.0.0.1:8000/metrics
 ```
 
 ### Alerts
@@ -201,9 +213,10 @@ When the provider of the primary model fails, the request is **run again from sc
 **Test it (free, offline):** `.venv/bin/python -m pytest -q tests/test_service_failover.py` (primary down -> backup answers, every error kind, restart from scratch, cost of both attempts, not cached, notice in the stream, the alert, all tiers down -> 503). **On the real stack** (no key, no cost):
 
 ```bash
-export SERVICE_API_KEYS="demo-key-0123456789abcdef:security:demo" MODEL_PROFILE=fake
+export MODEL_PROFILE=fake
 FAKE_MODEL_FAILURE=unavailable FALLBACK_CHAIN=fake-backup docker compose up -d --build --wait      # the primary is "down", the backup answers
-curl -s -X POST localhost:8000/ask -H 'X-API-Key: demo-key-0123456789abcdef' -H 'Content-Type: application/json' -d '{"question":"hello"}'   # model fake:backup + fallback notice
+printf 'Authorization: Bearer %s\n' "$API_CHAT_TOKEN" | curl -fsS -H @- http://127.0.0.1:8000/ask \
+  -H 'Content-Type: application/json' -d '{"question":"hello"}'   # model fake:backup + fallback notice
 FAKE_BACKUP_FAILURE=timeout FAKE_MODEL_FAILURE=unavailable FALLBACK_CHAIN=fake-backup docker compose up -d --force-recreate --wait          # every tier down: 503 + Retry-After
 ```
 
