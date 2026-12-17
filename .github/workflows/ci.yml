@@ -41,7 +41,7 @@ jobs:
       - name: Start the stack (fake model)
         run: docker compose up -d --build --wait --wait-timeout 180
 
-      - name: Verify bearer credentials
+      - name: Verify bearer credentials and terminal chat scopes
         run: |
           curl -fsS http://127.0.0.1:8000/health
           status=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/ask \
@@ -56,6 +56,21 @@ jobs:
           status=$(printf 'Authorization: Bearer %s\n' "$API_CHAT_TOKEN" | curl -s -o /dev/null -w '%{http_code}' \
             -H @- -X POST http://127.0.0.1:8000/auth/tokens)
           test "$status" = 404
+
+          data_token=$(docker compose exec -T -e API_CHAT_TOKEN api python -m src.service.admin issue \
+            --team data --user ci --access ro --expires-in-days 1 | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])')
+          printf 'What is least privilege?\n/quit\n' | docker compose exec -T -e API_CHAT_TOKEN api python -m src.service.cli > /tmp/chat-security.txt
+          export API_CHAT_TOKEN="$data_token"
+          printf 'What is least privilege?\n/quit\n' | docker compose exec -T -e API_CHAT_TOKEN api python -m src.service.cli > /tmp/chat-data.txt
+          for file in /tmp/chat-security.txt /tmp/chat-data.txt; do
+            grep -Fq '[fake model]' "$file"
+            grep -Eq 'stop=answered \| trace=[0-9a-f]{32} \| [0-9,]+ input / [0-9,]+ output tokens' "$file"
+          done
+          security_trace=$(sed -nE 's/.*trace=([0-9a-f]{32}).*/\1/p' /tmp/chat-security.txt)
+          data_trace=$(sed -nE 's/.*trace=([0-9a-f]{32}).*/\1/p' /tmp/chat-data.txt)
+          docker compose exec -T api cat /app/logs/traces.jsonl > /tmp/chat-traces.jsonl
+          grep -F "\"trace_id\": \"${security_trace}\"" /tmp/chat-traces.jsonl | grep -Fq '"team": "security"'
+          grep -F "\"trace_id\": \"${data_trace}\"" /tmp/chat-traces.jsonl | grep -Fq '"team": "data"'
 
       - name: Logs on failure
         if: failure()
