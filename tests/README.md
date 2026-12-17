@@ -156,7 +156,7 @@ move with the code under test); (4) for an eval, open the trace of the failed ta
 - **Do not run pytest in the same batch as the file writes it covers**: it can run on stale files and report an old count. Write,
   then test, and check the collected number went up.
 - **Fakeredis can hide a real-Redis bug** (it once hid a missing `decode_responses=True`). After changing Redis code, run the
-  compose stack once: `SERVICE_API_KEYS=<key>:security:me MODEL_PROFILE=fake docker compose up -d --build --wait`.
+  compose stack once: `MODEL_PROFILE=fake docker compose up -d --build --wait`.
 - Tests that read the real corpus or the findings snapshot use committed files only (`data/corpus`, `data/corpus_agent`,
   `results/corpus`); nothing needs `data/raw`, `data/real` or a generated `chunks.jsonl`.
 

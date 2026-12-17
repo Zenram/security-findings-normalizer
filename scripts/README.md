@@ -7,7 +7,7 @@ sends demo traffic to a running service and saves its `/metrics`.
 | Script | What it does | Needs | Cost | Writes |
 |---|---|---|---|---|
 | `make_report_part4.py` | Generates **`REPORT_PART4.md`** (Part 4 report: benchmark, cost, evals gate, Step 3 guardrails, Step 4 observability, Step 5 failover) from saved result files. | the result folders you name | free | `REPORT_PART4.md` |
-| `observability_demo.py` | Sends N questions to a RUNNING service (use `MODEL_PROFILE=fake`) and saves `/metrics` before and after (`--responses` also saves what each caller saw, e.g. the `fallback` notice); prints which alerts are firing. The logs are copied out of the container by the caller (`results/observability/README.md`). | `DEMO_API_KEY`, a running stack | free with the fake model | `results/observability/<name>/` |
+| `observability_demo.py` | Sends N questions to a RUNNING service (use `MODEL_PROFILE=fake`) and saves `/metrics` before and after (`--responses` also saves what each caller saw, e.g. the `fallback` notice); prints which alerts are firing. The logs are copied out of the container by the caller (`results/observability/README.md`). | `DEMO_API_TOKEN`, a running stack | free with the fake model | `results/observability/<name>/` |
 | `make_report_part3.py` | Generates **`REPORT_PART3.md`** (Part 3 agent report) from `evals/agent/results/`. | saved results | free | `REPORT_PART3.md` |
 | `fetch_corpus.py` | Builds the public RAG corpus (`data/corpus/`): downloads PDFs/HTML, renders CVE advisories from NVD, writes the manifest. The corpus is already committed; this is the fallback if a source URL disappears. | network (`NVD_API_KEY` optional) | free | `data/corpus/` |
 | `check_commit_identity.py` | Fails if a commit in a range has an author or committer identity the repo does not allow (no private mailbox in public history). Used by the pre-push hook and the `commit-identity` workflow. | git | free | nothing (never prints an e-mail) |
@@ -26,7 +26,7 @@ python3 scripts/make_report_part4.py --bench gemini_1,gemini_2,ollama_small --ma
 # (the same command with the Step 5 options is in the docstring of the script; `--help` lists every option)
 
 # Demo traffic for the Step 4 and 5 logs (needs a RUNNING service, e.g. MODEL_PROFILE=fake; the full procedure is in results/observability/README.md)
-DEMO_API_KEY=<the key of the running service> python3 scripts/observability_demo.py --out results/observability/<name> --requests 12 --pii   # use a NEW <name>: the saved folders there are committed evidence
+DEMO_API_TOKEN="$API_CHAT_TOKEN" python3 scripts/observability_demo.py --out results/observability/<name> --requests 12 --pii   # use a NEW <name>: the saved folders there are committed evidence
 
 # Part 3 report
 python3 scripts/make_report_part3.py                       # --final <folder in evals/agent/results/>, default final_code

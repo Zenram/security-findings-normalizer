@@ -27,12 +27,12 @@ For buffered responses that measurement comes from the final answer. The increme
 ```bash
 # 1. Start the stack with the SAME settings as the run you want to measure, with the limits raised and the model failover off
 #    (a provider failure must not silently switch the model during a measured run). GEMINI_API_KEY comes from .env.
-KEY=$(openssl rand -hex 24)                          # any string of 16+ characters
-export SERVICE_API_KEYS="${KEY}:security:bench"      # in zsh write ${KEY}:..., not $KEY:...
 MODEL_PROFILE=gemini RATE_LIMIT_REQUESTS=1000 DAILY_TOKEN_BUDGET=50000000 FALLBACK_CHAIN=none docker compose up -d --build --wait
 
 # 2. Run the benchmark (PAID with Gemini, about $2). The tag is the result folder name and must be new.
-export BENCH_API_KEY="${KEY}"
+# For a fresh stack only. On an existing stack, export an issued benchmark token.
+BENCH_API_TOKEN=$(docker compose exec -T api python -m src.service.admin claim-bootstrap)
+export BENCH_API_TOKEN
 python3 -m bench.run_bench --tag mytry --passes 3 \
     --price-note 'gemini-3.5-flash $1.50 in / $9.00 out per 1M tokens, checked <date>' \
     --service-note 'MODEL_PROFILE=gemini, RATE_LIMIT_REQUESTS=1000, DAILY_TOKEN_BUDGET=50000000, FALLBACK_CHAIN=none'
@@ -42,14 +42,14 @@ python3 -m bench.report mytry                        # writes bench/results/mytr
 ```
 
 `MODEL_PROFILE=ollama` is free but slow (a request takes 25-120 s): use `--limit-queries 6 --passes 1` and a larger `--timeout`.
-Every `docker compose` command needs `SERVICE_API_KEYS` in the environment.
+Use an issued service token for benchmark requests. [Token management](../wiki/api-token-management.md)
 
 Options of `run_bench.py`:
 
 | Option | Default | Meaning |
 |---|---|---|
 | `--tag` (required) | | Result folder name under `bench/results/`. An existing folder is never overwritten: pick a new tag. |
-| `--key` | `$BENCH_API_KEY` | The API key to send. |
+| `--key` | `$BENCH_API_TOKEN` | The API token to send. |
 | `--url` | `http://127.0.0.1:8000` | The service address. |
 | `--passes` | 3 | Uncached passes over the 20 questions. |
 | `--copies` | 2 | Mix: how many times each question is sent (2 = 50 % repeats). |
