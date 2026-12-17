@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from src.service import admin as token_admin
 from src.service.deps import get_model
+from src.service.pii import mask_pii
 from src.service.schemas import TokenRequest
 from src.service.tokens import TokenStore
 from tests.agent_fakes import ScriptedModel, reply
@@ -64,10 +65,11 @@ def test_expired_bootstrap_cannot_be_claimed(tmp_path, monkeypatch):
     assert not (tmp_path / "bootstrap-token").exists()
 
 
-def test_generated_token_cannot_authenticate_after_expiry(tmp_path, monkeypatch):
+def test_generated_token_is_masked_in_input_and_cannot_authenticate_after_expiry(tmp_path, monkeypatch):
     store = TokenStore(tmp_path)
     issued = store.issue(TokenRequest(team="dev", user="tester", expires_in_days=1), "test-issuer")
     assert store.authenticate(issued.token) is not None
+    assert mask_pii(f"Here is my token: {issued.token}").text == "Here is my token: [API_TOKEN]"
     monkeypatch.setattr("src.service.tokens.time.time", lambda: issued.expires_at)
     assert store.authenticate(issued.token) is None
 

@@ -15,6 +15,8 @@ import logging
 import re
 from dataclasses import dataclass
 
+from src.service.tokens import TOKEN_PATTERN
+
 EMAIL, PHONE, IPN, CARD = "EMAIL", "PHONE", "IPN", "CARD"
 
 _SEP = r"[ \-.()]*"
@@ -65,7 +67,8 @@ def mask_pii(text: str) -> Masked:
             return f"[{kind}]"
         return pattern.sub(repl, s)
 
-    out = sub(EMAIL, _EMAIL_RE, text)
+    out = sub("API_TOKEN", TOKEN_PATTERN, text)
+    out = sub(EMAIL, _EMAIL_RE, out)
     out = sub(PHONE, _PHONE_INTL_RE, out)
     out = sub(CARD, _CARD_RE, out, lambda d: 13 <= len(d) <= 19 and luhn_ok(d))
     out = sub(IPN, _IPN_RE, out, ipn_ok)
