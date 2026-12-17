@@ -16,7 +16,7 @@ from src.service.models import FakeAsyncClient, FakeBackupClient, Tier, build_fa
 from src.service.settings import SettingsError
 from tests.service_helpers import KEY_SECURITY, make_client, make_settings
 
-H = {"X-API-Key": KEY_SECURITY}
+H = {"Authorization": f"Bearer {KEY_SECURITY}"}
 Q = {"question": "What do the standards say about least privilege?"}
 LIMITS = Limits.from_env()
 
@@ -311,7 +311,6 @@ def test_default_chains_per_profile_and_the_env_override(monkeypatch):
     monkeypatch.setenv("MODEL_PROFILE", "gemini")
     for raw, want in (("gemini-lite, ollama", ("gemini-lite", "ollama")), ("none", ()), ("", None)):
         monkeypatch.setenv("FALLBACK_CHAIN", raw)
-        monkeypatch.setenv("SERVICE_API_KEYS", "a-long-enough-test-key-1:security:me")
         assert models_mod.Settings.from_env().fallback_chain == want
 
 

@@ -6,12 +6,12 @@ import pytest
 
 from src.agent.config import today
 from tests.agent_fakes import ScriptedModel, reply
-from tests.service_helpers import KEY_DATA, KEY_SECURITY, RAW_KEYS, fake_redis_factory, make_client, make_settings
+from tests.service_helpers import KEY_DATA, KEY_SECURITY, make_client, make_settings
 from src.service.deps import get_model
 from src.service.schemas import MAX_QUESTION_CHARS
-from src.service.settings import Settings, SettingsError, parse_api_keys
+from src.service.settings import Settings, SettingsError
 
-H = lambda key: {"X-API-Key": key}  # noqa: E731
+H = lambda key: {"Authorization": f"Bearer {key}"}  # noqa: E731
 
 
 # ------------------------------------------------------------------ health
@@ -48,7 +48,7 @@ def test_ask_without_key_is_401_not_500():
     with make_client() as c:
         r = c.post("/ask", json={"question": "hello"})
     assert r.status_code == 401
-    assert r.headers["www-authenticate"] == "ApiKey"
+    assert r.headers["www-authenticate"] == "Bearer"
 
 
 def test_ask_with_unknown_key_is_401():
@@ -146,23 +146,6 @@ def test_ticket_request_comes_back_as_a_pending_action_and_nothing_is_written(tm
 
 # ------------------------------------------------------------------ settings
 
-def test_parse_api_keys_ok_and_digest_only():
-    table = parse_api_keys(RAW_KEYS)
-    assert {p.team for p in table.values()} == {"security", "data"}
-    assert all(len(p.key_id) == 8 for p in table.values())
-    assert KEY_SECURITY not in repr(make_settings())         # the table is not printed
-
-
-@pytest.mark.parametrize("raw", [
-    "", "   ", "short:security:anna", "a-long-enough-key-00000:nobody:anna", "a-long-enough-key-00000:security",
-    "a-long-enough-key-00000:security:bad user!", "a-long-enough-key-00000:security:../x",
-    "a-long-enough-key-00000:security:a,a-long-enough-key-00000:data:b",
-])
-def test_parse_api_keys_rejects_bad_values(raw):
-    with pytest.raises(SettingsError):
-        parse_api_keys(raw)
-
-
 def test_unknown_profile_is_rejected():
     with pytest.raises(SettingsError):
         make_settings(model_profile="nope")
@@ -200,21 +183,23 @@ def test_ollama_profile_gets_a_longer_wall_clock(monkeypatch):
     assert make_settings(model_profile="ollama").agent_limits().max_seconds == 42.0
 
 
-def test_settings_from_env(monkeypatch):
-    monkeypatch.setenv("SERVICE_API_KEYS", RAW_KEYS)
+def test_settings_from_env(monkeypatch, tmp_path):
+    monkeypatch.setenv("SERVICE_TOKEN_DIR", str(tmp_path))
     monkeypatch.setenv("MODEL_PROFILE", "fake")
     monkeypatch.setenv("REDIS_URL", "redis://redis:6379/1")
     s = Settings.from_env()
-    assert s.model_profile == "fake" and s.redis_url == "redis://redis:6379/1" and len(s.api_keys) == 2
+    assert s.model_profile == "fake" and s.redis_url == "redis://redis:6379/1" and s.token_dir == tmp_path
 
 
-def test_app_without_keys_refuses_to_start(monkeypatch):
-    monkeypatch.delenv("SERVICE_API_KEYS", raising=False)
+def test_app_provisions_bootstrap_but_denies_anonymous_questions(tmp_path):
+    from tests.service_helpers import make_app
     from fastapi.testclient import TestClient
-    from src.service.app import create_app
-    with pytest.raises(SettingsError):
-        with TestClient(create_app(redis_factory=fake_redis_factory)):
-            pass
+
+    with TestClient(make_app(make_settings(token_dir=tmp_path), token_store=None)) as client:
+        assert client.get("/health").status_code == 200
+        assert client.post("/ask", json={"question": "hello"}).status_code == 401
+        bootstrap = client.app.state.tokens.claim_bootstrap()
+        assert bootstrap and client.get("/auth/me", headers=H(bootstrap)).json()["access"] == "rw"
 
 
 def test_production_redis_client_decodes_responses():

@@ -7,15 +7,22 @@ from fastapi.testclient import TestClient
 
 from src.agent.memory import MemoryStore
 from src.service.app import create_app
-from src.service.settings import PROFILE_FAKE, Settings, parse_api_keys
+from src.service.settings import PROFILE_FAKE, Principal, Settings
 
 KEY_SECURITY = "test-key-security-0000000000"
 KEY_DATA = "test-key-data-000000000000000"
-RAW_KEYS = f"{KEY_SECURITY}:security:anna,{KEY_DATA}:data:boris"
+
+
+class TestTokens:
+    def authenticate(self, token: str) -> Principal | None:
+        return {
+            KEY_SECURITY: Principal("fixture-security", "security", "anna", "rw"),
+            KEY_DATA: Principal("fixture-data", "data", "boris"),
+        }.get(token)
 
 
 def make_settings(**overrides) -> Settings:
-    base = dict(api_keys=parse_api_keys(RAW_KEYS), model_profile=PROFILE_FAKE)
+    base = dict(model_profile=PROFILE_FAKE)
     base.update(overrides)
     return Settings(**base)
 
@@ -27,6 +34,7 @@ def fake_redis_factory(_url: str):
 def make_app(settings: Settings | None = None, redis_factory=fake_redis_factory, **seams):
     """`seams`: model_client, retriever, memory; memory defaults to an empty store so local files cannot change a test."""
     seams.setdefault("memory", MemoryStore(None))
+    seams.setdefault("token_store", TestTokens())
     return create_app(settings or make_settings(), redis_factory=redis_factory, **seams)
 
 

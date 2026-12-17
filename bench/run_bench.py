@@ -1,6 +1,6 @@
 """Latency and cost benchmark of the running service (HW4 step 2). Saves raw per-request data; `bench/report.py` makes the tables.
 
-Env read: BENCH_API_KEY (the API key to send; or --key). The service needs RATE_LIMIT_REQUESTS and DAILY_TOKEN_BUDGET raised for a run.
+Env read: BENCH_API_TOKEN (the API token to send; or --key). The service needs RATE_LIMIT_REQUESTS and DAILY_TOKEN_BUDGET raised for a run.
 
     docker compose up -d --build --wait        # same env as the run you want to measure (MODEL_PROFILE, limits)
     python3 -m bench.run_bench --tag gemini_1 --passes 3 --price-note "gemini-3.5-flash $1.50/$9.00 per 1M, checked <date>"
@@ -69,7 +69,7 @@ def ask_stream(client: httpx.Client, key: str, question: str) -> dict:
                  "error": None, "response": None, "failure_usage": None}
     event = None
     try:
-        with client.stream("POST", "/ask/stream", json={"question": question}, headers={"X-API-Key": key}) as r:
+        with client.stream("POST", "/ask/stream", json={"question": question}, headers={"Authorization": f"Bearer {key}"}) as r:
             rec["status"] = r.status_code
             if r.status_code != 200:
                 r.read()
@@ -173,7 +173,7 @@ def run(client: httpx.Client, key: str, queries: list[dict], flush: Callable[[],
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Benchmark the running service (HW4 step 2)")
     ap.add_argument("--url", default="http://127.0.0.1:8000")
-    ap.add_argument("--key", default=os.environ.get("BENCH_API_KEY"), help="API key (or env BENCH_API_KEY)")
+    ap.add_argument("--key", default=os.environ.get("BENCH_API_TOKEN"), help="API token (or env BENCH_API_TOKEN)")
     ap.add_argument("--tag", required=True, help="result folder name under bench/results/")
     ap.add_argument("--passes", type=int, default=3, help="uncached passes over the distinct queries")
     ap.add_argument("--copies", type=int, default=2, help="mix: times each query is sent (2 = 50 %% repeats)")
@@ -186,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--timeout", type=float, default=400.0, help="per request, seconds (Ollama needs minutes)")
     args = ap.parse_args(argv)
     if not args.key:
-        raise SystemExit("give --key or set BENCH_API_KEY")
+        raise SystemExit("set BENCH_API_TOKEN or give --key")
     if args.copies < 1 or args.passes < 1:
         raise SystemExit("--passes and --copies must be >= 1")
 

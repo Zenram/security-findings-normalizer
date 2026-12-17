@@ -1,5 +1,5 @@
 # Part 4 CI: offline tests on every push and PR, clean checkout, no model key; paid runs are never part of it.
-# Env: SERVICE_API_KEYS and MODEL_PROFILE are set (test values) in the compose-smoke job only.
+# The smoke stack provisions its own credentials at runtime.
 name: ci
 
 on:
@@ -34,8 +34,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      # Job level on purpose (compose needs the key for every command, `down` included); a throwaway test value.
-      SERVICE_API_KEYS: ci-smoke-key-0000000000:security:ci
       MODEL_PROFILE: fake
     steps:
       - uses: actions/checkout@v4
@@ -43,13 +41,21 @@ jobs:
       - name: Start the stack (fake model)
         run: docker compose up -d --build --wait --wait-timeout 180
 
-      - name: /health and one /ask
+      - name: Verify bearer credentials
         run: |
           curl -fsS http://127.0.0.1:8000/health
-          curl -fsS -X POST http://127.0.0.1:8000/ask \
-            -H 'Content-Type: application/json' -H 'X-API-Key: ci-smoke-key-0000000000' \
-            -d '{"question":"hello"}' | tee /tmp/ask.json
+          status=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/ask \
+            -H 'Content-Type: application/json' -d '{"question":"hello"}')
+          test "$status" = 401
+
+          security_token=$(docker compose exec -T api python -m src.service.admin claim-bootstrap)
+          export API_CHAT_TOKEN="$security_token"
+          printf 'Authorization: Bearer %s\n' "$API_CHAT_TOKEN" | curl -fsS -H @- http://127.0.0.1:8000/ask \
+            -H 'Content-Type: application/json' -d '{"question":"hello"}' > /tmp/ask.json
           grep -q '"stop":"answered"' /tmp/ask.json
+          status=$(printf 'Authorization: Bearer %s\n' "$API_CHAT_TOKEN" | curl -s -o /dev/null -w '%{http_code}' \
+            -H @- -X POST http://127.0.0.1:8000/auth/tokens)
+          test "$status" = 404
 
       - name: Logs on failure
         if: failure()

@@ -11,7 +11,7 @@ from src.service.runner import API_TOOLS, LockedRetriever
 from tests.agent_fakes import FakeRetriever, reply
 from tests.service_helpers import KEY_SECURITY, make_client
 
-H = {"X-API-Key": KEY_SECURITY}
+H = {"Authorization": f"Bearer {KEY_SECURITY}"}
 
 
 class Recording(ChatModel):

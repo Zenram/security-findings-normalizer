@@ -14,7 +14,7 @@ from src.service import models
 from src.service.models import AsyncOpenAICompatClient, BridgeChatModel, FakeAsyncClient
 from tests.service_helpers import KEY_SECURITY, make_app, make_client
 
-H = {"X-API-Key": KEY_SECURITY}
+H = {"Authorization": f"Bearer {KEY_SECURITY}"}
 
 
 # ------------------------------------------------------------------ the bridge

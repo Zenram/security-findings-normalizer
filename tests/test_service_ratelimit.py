@@ -14,11 +14,11 @@ from src.service import ratelimit
 from src.service.models import FakeAsyncClient
 from tests.service_helpers import KEY_DATA, KEY_SECURITY, make_client, make_settings
 
-H = {"X-API-Key": KEY_SECURITY}
+H = {"Authorization": f"Bearer {KEY_SECURITY}"}
 
 
 def ask(c, i=0, key=KEY_SECURITY):
-    return c.post("/ask", json={"question": f"distinct question {i}"}, headers={"X-API-Key": key})
+    return c.post("/ask", json={"question": f"distinct question {i}"}, headers={"Authorization": f"Bearer {key}"})
 
 
 @pytest.fixture
@@ -98,8 +98,7 @@ def test_daily_budget_stops_at_the_limit_and_counts_actual_tokens():
     with make_client(make_settings(daily_token_budget=60, rate_limit_requests=100)) as c:
         codes = [ask(c, i).status_code for i in range(5)]
         r = ask(c, 50)
-        used = c.portal.call(ratelimit.used_today, c.app.state.redis, c.app.state.settings.api_keys and
-                             next(iter(c.app.state.settings.api_keys.values())).key_id)
+        used = c.portal.call(ratelimit.used_today, c.app.state.redis, c.app.state.tokens.authenticate(KEY_SECURITY).key_id)
     assert codes == [200, 200, 200, 429, 429]
     assert used == 60
     assert "budget" in r.json()["detail"]

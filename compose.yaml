@@ -1,6 +1,6 @@
 # Part 4 service: api + redis. ONE api container and ONE uvicorn worker (do not scale replicas).
-# Run: cp .env.example .env, set SERVICE_API_KEYS, then `docker compose up --build` (MODEL_PROFILE=fake needs no model key).
-# Every `docker compose` command (also exec, logs, down) needs SERVICE_API_KEYS in the environment or in .env.
+# Run: MODEL_PROFILE=fake docker compose up -d --build --wait (no model key needed for the fake profile).
+# Claim the initial Security RW token with `docker compose exec -T api python -m src.service.admin claim-bootstrap`.
 # Settings come from .env or the shell and are explained in .env.example; the guide is QUICKSTART_PART4.md.
 services:
   api:
@@ -8,7 +8,6 @@ services:
     ports:
       - "127.0.0.1:8000:8000"          # localhost only; put a TLS reverse proxy in front before exposing it
     environment:
-      SERVICE_API_KEYS: ${SERVICE_API_KEYS:?set SERVICE_API_KEYS in .env (see .env.example)}
       MODEL_PROFILE: ${MODEL_PROFILE:-gemini}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash}

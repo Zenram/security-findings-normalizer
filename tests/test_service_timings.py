@@ -14,7 +14,7 @@ from src.service.settings import Principal
 from tests.agent_fakes import FakeRetriever, ScriptedModel, reply
 from tests.service_helpers import KEY_SECURITY, make_client
 
-H = {"X-API-Key": KEY_SECURITY}
+H = {"Authorization": f"Bearer {KEY_SECURITY}"}
 STAGES = {"guard", "cache", "setup", "model", "retrieval", "tools", "other"}
 
 

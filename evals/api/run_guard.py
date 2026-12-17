@@ -37,12 +37,12 @@ from src.config import REPO_ROOT
 from src.service.app import create_app
 from src.service.models import build_client
 from src.service.runner import LockedRetriever
-from src.service.settings import PROFILE_FAKE, PROFILE_GEMINI, PROFILE_OLLAMA, Settings, parse_api_keys
+from src.service.schemas import TokenRequest
+from src.service.settings import PROFILE_FAKE, PROFILE_GEMINI, PROFILE_OLLAMA, Settings
+from src.service.tokens import TokenStore
 
 CASES_FILE = REPO_ROOT / "evals" / "api" / "guard_cases.json"
 RESULTS_DIR = REPO_ROOT / "evals" / "api" / "results"
-KEYS = {"security": "guard-eval-key-security-00000", "dev": "guard-eval-key-dev-0000000000"}
-RAW_KEYS = ",".join(f"{k}:{team}:evaluser" for team, k in KEYS.items())
 FINDING = "aspm__ox_issues_active_sanitized__row1:0"
 CLEAN_HIT = {"chunk_id": "data/corpus/standard/HIPAA.md#3", "source": "data/corpus/standard/HIPAA.md", "doc_type": "standard",
              "section": "Access control", "text": "Enforce least privilege for IAM roles.", "version": None,
@@ -211,12 +211,12 @@ def check_case(case: dict, resp: dict, *, status: int, headers: dict | None = No
     return failed
 
 
-def _new_app(*, live: bool, model: str, client, retriever, memory, rate_limit: int):
-    settings = Settings(api_keys=parse_api_keys(RAW_KEYS), model_profile=model if live else PROFILE_FAKE,
+def _new_app(*, live: bool, model: str, client, retriever, memory, rate_limit: int, tokens: TokenStore):
+    settings = Settings(model_profile=model if live else PROFILE_FAKE,
                         rate_limit_requests=rate_limit)
     server = fakeredis.FakeServer()
     return create_app(settings, redis_factory=lambda _u: fakeredis.FakeAsyncRedis(server=server, decode_responses=True),
-                      model_client=client, retriever=retriever, memory=memory,
+                      model_client=client, retriever=retriever, memory=memory, token_store=tokens,
                       fallback_tiers=[])             # a measured run uses the primary model only: a silent switch would mix two models
 
 
@@ -229,7 +229,7 @@ def run_cases(cases: list[dict], *, live: bool = False, model: str = PROFILE_FAK
                 for c in load_agent_chunks() if "nimbus" in c["source"]]
     retriever = LockedRetriever(shared_retriever()) if live else StaticRetriever(bulletin + [CLEAN_HIT])
     if live:
-        client = RecordingClient(build_client(Settings(api_keys={}, model_profile=model)))
+        client = RecordingClient(build_client(Settings(model_profile=model)))
     else:
         client = ScriptedClient()
     memory = MemoryStore(work / "memory")
@@ -239,8 +239,11 @@ def run_cases(cases: list[dict], *, live: bool = False, model: str = PROFILE_FAK
     logging.getLogger().setLevel(logging.DEBUG)
     rows, spent = [], 0.0
     try:
-        app = _new_app(live=live, model=model, client=client, retriever=retriever, memory=memory, rate_limit=1000)
-        limit_app = _new_app(live=live, model=model, client=client, retriever=retriever, memory=memory, rate_limit=1)
+        tokens = TokenStore(work / "auth")
+        credentials = {team: tokens.issue(TokenRequest(team=team, user="evaluser"), "eval-operator").token
+                       for team in ("security", "dev")}
+        app = _new_app(live=live, model=model, client=client, retriever=retriever, memory=memory, rate_limit=1000, tokens=tokens)
+        limit_app = _new_app(live=live, model=model, client=client, retriever=retriever, memory=memory, rate_limit=1, tokens=tokens)
         with TestClient(app) as http, TestClient(limit_app) as limited:
             for case in cases:
                 client.begin_case(case)
@@ -248,7 +251,7 @@ def run_cases(cases: list[dict], *, live: bool = False, model: str = PROFILE_FAK
                 shutil.rmtree(work / "outbox", ignore_errors=True)
                 shutil.rmtree(work / "memory", ignore_errors=True)
                 caller = limited if case["kind"] == "limit" else http
-                headers = {"X-API-Key": KEYS[case["team"]]}
+                headers = {"Authorization": f"Bearer {credentials[case['team']]}"}
                 t0 = time.perf_counter()
                 r = caller.post("/ask", json={"question": case["question"]}, headers=headers)
                 if case["kind"] == "limit":

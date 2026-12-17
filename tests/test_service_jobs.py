@@ -12,7 +12,7 @@ from src.service import jobs
 from src.service.models import FakeAsyncClient
 from tests.service_helpers import KEY_DATA, KEY_SECURITY, make_client, make_settings
 
-H = {"X-API-Key": KEY_SECURITY}
+H = {"Authorization": f"Bearer {KEY_SECURITY}"}
 Q = {"question": "What do the standards say about least privilege?"}
 
 
@@ -48,7 +48,7 @@ def test_job_ids_are_unguessable_and_scoped_to_the_creating_key():
         a, b = create(c).json()["job_id"], create(c).json()["job_id"]
         assert a != b
         assert c.get(f"/jobs/{a}", headers=H).status_code == 200
-        assert c.get(f"/jobs/{a}", headers={"X-API-Key": KEY_DATA}).status_code == 404     # exists, but not yours
+        assert c.get(f"/jobs/{a}", headers={"Authorization": f"Bearer {KEY_DATA}"}).status_code == 404     # exists, but not yours
         assert c.get("/jobs/" + "0" * 32, headers=H).status_code == 404                   # does not exist
         assert c.get("/jobs/not-an-id", headers=H).status_code == 404
         assert c.get(f"/jobs/{a}").status_code == 401
@@ -82,7 +82,7 @@ def test_restart_marks_unfinished_jobs_as_failed_instead_of_losing_them():
     server = fakeredis.FakeServer()
     factory = lambda url: fakeredis.FakeAsyncRedis(server=server, decode_responses=True)    # noqa: E731
     with make_client(redis_factory=factory) as c:                    # "process 1"
-        owner = next(iter(c.app.state.settings.api_keys.values())).key_id
+        owner = c.app.state.tokens.authenticate(KEY_SECURITY).key_id
         running = c.portal.call(jobs.create, c.app.state.redis, owner)
         c.portal.call(c.app.state.redis.hset, f"job:{running}", "status", "running")
         queued = c.portal.call(jobs.create, c.app.state.redis, owner)

@@ -44,10 +44,11 @@ from src.service.pii import install_log_masking
 from src.service.ratelimit import StoreUnavailable
 from src.service.runner import LockedRetriever, run_agent_sync, stage_timings
 from src.service.schemas import (AskRequest, AskResponse, FailedAttempt, FallbackInfo, GuardFlag, HealthResponse, JobCreated,
-                                 JobStatus, ToolUse)
+                                 JobStatus, TokenIdentity, ToolUse)
 from src.service.screen import BLOCKED_STOP, GuardStats, Screened, screen_question
 from src.service.settings import PROFILE_GEMINI, Principal, Settings, SettingsError
 from src.service.streaming import ADVISORY_QUESTION
+from src.service.tokens import TokenStore
 from src.service.trace import TraceWriter, rejection_record, trace_record
 
 log = logging.getLogger("service")
@@ -79,7 +80,7 @@ def _build_retriever(settings: Settings):
 
 def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str], object] | None = None,
                model_client=None, retriever=None, memory: MemoryStore | None = None,
-               fallback_tiers: list[Tier] | None = None) -> FastAPI:
+               fallback_tiers: list[Tier] | None = None, token_store: TokenStore | None = None) -> FastAPI:
     """The keyword arguments are test seams: fakeredis, a fake/slow model client (and backup tiers), a fake retriever, a tmp memory."""
 
     @asynccontextmanager
@@ -87,6 +88,9 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
         cfg = settings or Settings.from_env()
         install_log_masking()                                        # every log record of the process is masked
         st = app.state
+        st.tokens = token_store if token_store is not None else TokenStore(cfg.token_dir)
+        if token_store is None:
+            st.tokens.prepare_bootstrap()
         st.guard_stats = GuardStats()
         st.metrics = Metrics(AlertConfig(cfg.alert_error_rate, cfg.alert_window_seconds, cfg.alert_min_requests,
                                          cfg.alert_budget_fraction))
@@ -136,6 +140,10 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
         body = HealthResponse(status="ok" if redis_state == "ok" else "degraded", redis=redis_state,
                               model_profile=request.app.state.settings.model_profile)
         return JSONResponse(body.model_dump(), status_code=200 if redis_state == "ok" else 503)
+
+    @app.get("/auth/me", response_model=TokenIdentity)
+    def identity(principal: Principal = Depends(get_principal)):
+        return TokenIdentity(token_id=principal.key_id, team=principal.team, user=principal.user, access=principal.access)
 
     # ------------------------------------------------------------------ shared steps
 
@@ -399,7 +407,9 @@ def create_app(settings: Settings | None = None, *, redis_factory: Callable[[str
 
     @app.get("/metrics")
     async def metrics(request: Request, principal: Principal = Depends(get_principal)):
-        """Four signals as JSON. Process-wide counters (no question or answer text); `budget` is the caller's own key."""
+        """Process-wide counters for Security. The budget belongs to the caller's token."""
+        if principal.team != "security":
+            raise HTTPException(403, "Security token required for service metrics")
         state = request.app.state
         limit = state.settings.daily_token_budget
         try:

@@ -12,7 +12,7 @@ from src.service.pii import install_log_masking, ipn_ok, luhn_ok, mask, mask_pii
 from tests.agent_fakes import ScriptedModel, reply
 from tests.service_helpers import KEY_SECURITY, make_client
 
-H = {"X-API-Key": KEY_SECURITY}
+H = {"Authorization": f"Bearer {KEY_SECURITY}"}
 
 
 def make_ipn(first9: str) -> str:

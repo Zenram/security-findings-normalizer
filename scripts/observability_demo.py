@@ -1,6 +1,6 @@
 """Shows the observability of a RUNNING service: sends requests, saves /metrics. Free (use MODEL_PROFILE=fake).
 
-Env used here: DEMO_API_KEY (an entry of SERVICE_API_KEYS), DEMO_URL (default http://127.0.0.1:8000).
+Env used here: DEMO_API_TOKEN (a Security token), DEMO_URL (default http://127.0.0.1:8000).
 Usage:  python3 scripts/observability_demo.py --out results/observability/<name> [--requests 12] [--pii] [--responses]
 `--responses` also saves what each caller saw (status, model, stop, the `fallback` notice) to responses.json.
 The logs themselves are copied out of the container by the caller (see results/observability/README.md).
@@ -26,11 +26,11 @@ def main() -> int:
     ap.add_argument("--pii", action="store_true", help="also send one question with personal data")
     ap.add_argument("--responses", action="store_true", help="save what the caller saw for each request (responses.json)")
     args = ap.parse_args()
-    key, url = os.environ.get("DEMO_API_KEY", ""), os.environ.get("DEMO_URL", "http://127.0.0.1:8000")
+    key, url = os.environ.get("DEMO_API_TOKEN", ""), os.environ.get("DEMO_URL", "http://127.0.0.1:8000")
     if not key:
-        print("set DEMO_API_KEY to a key from SERVICE_API_KEYS", file=sys.stderr)
+        print("set DEMO_API_TOKEN to an issued Security token", file=sys.stderr)
         return 2
-    headers = {"X-API-Key": key}
+    headers = {"Authorization": f"Bearer {key}"}
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     codes: list[int] = []

@@ -11,7 +11,7 @@ from src.service.models import FakeAsyncClient
 from tests.agent_fakes import ScriptedModel, reply
 from tests.service_helpers import KEY_DATA, KEY_SECURITY, make_client, make_settings
 
-H = {"X-API-Key": KEY_SECURITY}
+H = {"Authorization": f"Bearer {KEY_SECURITY}"}
 Q = {"question": "What is the principle of least privilege?"}
 BASE = dict(question="What is X?", model="m", system_version="v3", tools_version="v5", team="security",
             memory_hash="0", data_fingerprint="d", today="2026-12-08")
@@ -70,7 +70,7 @@ def test_another_team_does_not_get_the_answer_cached_for_security():
     model = FakeAsyncClient()
     with make_client(model_client=model) as c:
         c.post("/ask", json=Q, headers=H)
-        r = c.post("/ask", json=Q, headers={"X-API-Key": KEY_DATA}).json()
+        r = c.post("/ask", json=Q, headers={"Authorization": f"Bearer {KEY_DATA}"}).json()
     assert r["cache"] == "miss" and model.calls == 2
 
 

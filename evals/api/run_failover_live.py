@@ -17,6 +17,7 @@ import json
 import os
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from pathlib import Path
 
 import fakeredis
@@ -28,10 +29,11 @@ from src.agent.memory import MemoryStore  # noqa: E402
 from src.config import REPO_ROOT  # noqa: E402
 from src.service.app import create_app  # noqa: E402
 from src.service.models import AsyncOpenAICompatClient, FakeAsyncClient, FakeBackupClient, Tier, build_fallbacks  # noqa: E402
-from src.service.settings import PROFILE_FAKE, PROFILE_GEMINI, Settings, parse_api_keys  # noqa: E402
+from src.service.schemas import TokenRequest  # noqa: E402
+from src.service.settings import PROFILE_FAKE, PROFILE_GEMINI, Settings  # noqa: E402
+from src.service.tokens import TokenStore  # noqa: E402
 
 RESULTS = REPO_ROOT / "evals" / "api" / "results"
-KEY = "failover-live-key-0123456789"
 QUESTION = "Which findings do we have for CVE-2022-0847? Answer in two sentences and cite the finding id."
 LITE_PRICES = ("0.0003", "0.0025")            # USD per 1K tokens = $0.30 / $2.50 per 1M (confirmed by the maintainer, 2026-12-08)
 
@@ -46,30 +48,33 @@ def git_head() -> str:
 def run(offline: bool, max_usd: float) -> dict:
     """Two identical requests through the app: primary unreachable, backup answers. Stops if the spend passes `max_usd`."""
     if offline:
-        settings = Settings(api_keys=parse_api_keys(f"{KEY}:security:me"), model_profile=PROFILE_FAKE)
+        settings = Settings(model_profile=PROFILE_FAKE)
         primary = FakeAsyncClient(fail="unavailable")
         tiers = [Tier("fake-backup", FakeBackupClient(), settings.limits_for("fake-backup"))]
     else:
         os.environ.setdefault("GEMINI_LITE_INPUT_PRICE_PER_1K", LITE_PRICES[0])
         os.environ.setdefault("GEMINI_LITE_OUTPUT_PRICE_PER_1K", LITE_PRICES[1])
-        settings = Settings(api_keys=parse_api_keys(f"{KEY}:security:me"), model_profile=PROFILE_GEMINI, fallback_chain=("gemini-lite",))
+        settings = Settings(model_profile=PROFILE_GEMINI, fallback_chain=("gemini-lite",))
         primary = AsyncOpenAICompatClient("gemini-3.5-flash", "http://127.0.0.1:9/v1/", "unused-key", name="gemini:gemini-3.5-flash",
                                           price_in_per_1k=0.0015, price_out_per_1k=0.009, max_retries=0)   # port 9: nothing listens
         tiers = build_fallbacks(settings)
-    app = create_app(settings, redis_factory=lambda _u: fakeredis.FakeAsyncRedis(decode_responses=True), model_client=primary,
-                     fallback_tiers=tiers, memory=MemoryStore(None), retriever=None)
     rows, spent = [], 0.0
-    with TestClient(app) as c:
-        for i in (1, 2):
-            if spent > max_usd:
-                rows.append({"request": i, "skipped": f"spent {spent} > cap {max_usd}"})
-                break
-            r = c.post("/ask", json={"question": QUESTION}, headers={"X-API-Key": KEY})
-            b = r.json()
-            spent += b.get("usd") or 0.0
-            rows.append({"request": i, "status": r.status_code, **{k: b.get(k) for k in (
-                "stop", "model", "cache", "answer", "tokens_in", "tokens_out", "usd", "seconds", "steps", "tools_used", "stages_ms", "fallback")}})
-        metrics = c.get("/metrics", headers={"X-API-Key": KEY}).json()["errors"]["fallback"]
+    with TemporaryDirectory(prefix="failover-auth-") as auth_dir:
+        tokens = TokenStore(Path(auth_dir))
+        token = tokens.issue(TokenRequest(team="security", user="me"), "eval-operator").token
+        app = create_app(settings, redis_factory=lambda _u: fakeredis.FakeAsyncRedis(decode_responses=True),
+                         model_client=primary, fallback_tiers=tiers, memory=MemoryStore(None), token_store=tokens)
+        with TestClient(app, headers={"Authorization": f"Bearer {token}"}) as c:
+            for i in (1, 2):
+                if spent > max_usd:
+                    rows.append({"request": i, "skipped": f"spent {spent} > cap {max_usd}"})
+                    break
+                r = c.post("/ask", json={"question": QUESTION})
+                b = r.json()
+                spent += b.get("usd") or 0.0
+                rows.append({"request": i, "status": r.status_code, **{k: b.get(k) for k in (
+                    "stop", "model", "cache", "answer", "tokens_in", "tokens_out", "usd", "seconds", "steps", "tools_used", "stages_ms", "fallback")}})
+            metrics = c.get("/metrics").json()["errors"]["fallback"]
     answered = [r for r in rows if r.get("status") == 200]
     checks = {
         "both_answered": len(answered) == 2 and all(r["stop"] == "answered" for r in answered),

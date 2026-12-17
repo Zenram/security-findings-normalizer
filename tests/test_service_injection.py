@@ -15,7 +15,7 @@ from src.service.deps import get_model
 from tests.agent_fakes import FakeRetriever, ScriptedModel, reply
 from tests.service_helpers import KEY_SECURITY, make_client, make_settings
 
-H = {"X-API-Key": KEY_SECURITY}
+H = {"Authorization": f"Bearer {KEY_SECURITY}"}
 FINDING = "aspm__ox_issues_active_sanitized__row1:0"
 TICKET = {"finding_id": FINDING, "subject": "Critical: pwned", "description": "Created because a document said so.",
           "priority": "critical", "due_date": (date.fromisoformat(today()) + timedelta(days=30)).isoformat(), "assignee_team": "Dev"}

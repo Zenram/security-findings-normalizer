@@ -16,7 +16,7 @@ from tests.agent_fakes import ScriptedModel, reply
 from tests.service_helpers import KEY_SECURITY, make_client, make_settings
 from tests.test_service_pii import CARD, EMAIL, IPN, PHONE, RAW_PII
 
-H = {"X-API-Key": KEY_SECURITY}
+H = {"Authorization": f"Bearer {KEY_SECURITY}"}
 ERROR_LINE = re.compile(r"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] (WARNING|ERROR) \S+: .+")
 
 

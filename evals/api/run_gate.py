@@ -151,7 +151,7 @@ def main(argv: list[str] | None = None) -> int:
     (out / "traces").mkdir(parents=True)
 
     os.environ["TODAY"] = args.today
-    settings = Settings(api_keys={}, model_profile=args.model)
+    settings = Settings(model_profile=args.model)
     client = build_client(settings)
     base_limits = settings.agent_limits()
     loop = LoopThread()

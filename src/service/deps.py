@@ -3,30 +3,28 @@
 from __future__ import annotations
 
 import asyncio
-import hmac
+import sqlite3
 
 from fastapi import Depends, HTTPException, Request
-from fastapi.security import APIKeyHeader
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from src.agent.llm import ChatModel
 from src.service.models import BridgeChatModel
-from src.service.settings import Principal, key_digest
+from src.service.settings import Principal
 
-API_KEY_HEADER = "X-API-Key"
-_api_key_header = APIKeyHeader(name=API_KEY_HEADER, auto_error=False)   # we answer 401 ourselves (not 403)
+_bearer = HTTPBearer(auto_error=False)
 
 
-def get_principal(request: Request, key: str | None = Depends(_api_key_header)) -> Principal:
-    """The caller from the API key; missing or unknown is 401; constant-time compare against every stored digest."""
-    unauthorized = HTTPException(status_code=401, detail="missing or invalid API key",
-                                 headers={"WWW-Authenticate": "ApiKey"})
-    if not key:
+def get_principal(request: Request, auth: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> Principal:
+    """Resolve a live token for every protected request so revocations take effect immediately."""
+    unauthorized = HTTPException(status_code=401, detail="missing or invalid API token",
+                                 headers={"WWW-Authenticate": "Bearer"})
+    if auth is None or len(request.headers.getlist("authorization")) != 1:
         raise unauthorized
-    presented = key_digest(key)
-    found: Principal | None = None
-    for digest, principal in request.app.state.settings.api_keys.items():
-        if hmac.compare_digest(presented, digest):
-            found = principal
+    try:
+        found = request.app.state.tokens.authenticate(auth.credentials)
+    except sqlite3.Error:
+        raise HTTPException(503, "token verification temporarily unavailable") from None
     if found is None:
         raise unauthorized
     return found
