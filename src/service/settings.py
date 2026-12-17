@@ -20,12 +20,16 @@ import hashlib
 import os
 import re
 from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Literal
 
 import src.config  # noqa: F401  (side effect: loads .env)
 from src.agent.config import Limits
 from src.agent.faults import FaultSpecError, parse_spec
 from src.config import REPO_ROOT
 from src.mcp_server.models import CALLERS
+
+DEFAULT_TOKEN_DIR = REPO_ROOT / ".service-auth"
 
 MIN_KEY_CHARS = 16                          # a short key is guessable; refuse it at startup
 USER_RE = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")   # the user id later names a memory file: no path characters
@@ -49,6 +53,7 @@ class Principal:
     key_id: str       # first 8 hex chars of sha256(key): safe to log, used as the rate limit / budget key
     team: str         # access scope for the findings tools (security | data | dev | devops)
     user: str         # whose long-term memory (later steps)
+    access: Literal["ro", "rw"] = "ro"
 
 
 def key_digest(key: str) -> bytes:
@@ -105,6 +110,7 @@ def _num(name: str, default, cast):
 @dataclass(frozen=True)
 class Settings:
     api_keys: dict[bytes, Principal] = field(repr=False)     # repr=False: never print the table
+    token_dir: Path = DEFAULT_TOKEN_DIR
     model_profile: str = PROFILE_GEMINI
     redis_url: str = "redis://localhost:6379/0"
     rate_limit_requests: int = 20           # per API key, per window
@@ -129,6 +135,7 @@ class Settings:
             raise SettingsError("RETRIEVER must be on or off")
         return cls(
             api_keys=parse_api_keys(os.environ.get("SERVICE_API_KEYS", "")),
+            token_dir=Path(os.environ.get("SERVICE_TOKEN_DIR") or DEFAULT_TOKEN_DIR).expanduser().resolve(),
             model_profile=(os.environ.get("MODEL_PROFILE") or PROFILE_GEMINI).strip().lower(),
             redis_url=os.environ.get("REDIS_URL") or "redis://localhost:6379/0",
             rate_limit_requests=_num("RATE_LIMIT_REQUESTS", 20, int),

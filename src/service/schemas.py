@@ -2,9 +2,46 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 MAX_QUESTION_CHARS = 2000      # the agent has a token budget; an unbounded question would spend it before the first step
+DEFAULT_TOKEN_EXPIRY_DAYS = 30
+
+
+class TokenRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    team: Literal["security", "data", "dev", "devops"]
+    user: str = Field(pattern=r"^[A-Za-z0-9_.-]{1,40}$")
+    access: Literal["ro", "rw"] = "ro"
+    expires_in_days: int = Field(default=DEFAULT_TOKEN_EXPIRY_DAYS, ge=1, le=365)
+
+    @model_validator(mode="after")
+    def validate_access(self):
+        if self.access == "rw" and self.team != "security":
+            raise ValueError("RW is available only to Security")
+        return self
+
+
+class TokenIdentity(BaseModel):
+    token_id: str
+    team: Literal["security", "data", "dev", "devops"]
+    user: str
+    access: Literal["ro", "rw"]
+
+
+class TokenInfo(TokenIdentity):
+    created_at: int
+    expires_at: int | None
+    revoked_at: int | None
+    issued_by: str | None
+    revoked_by: str | None = None
+
+
+class IssuedToken(TokenInfo):
+    token: str = Field(repr=False)
 
 
 class AskRequest(BaseModel):

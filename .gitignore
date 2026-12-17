@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+.service-auth/
 
 # === Input dataset (never commit raw inputs) ===
 data/raw/
