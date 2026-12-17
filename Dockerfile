@@ -1,6 +1,6 @@
 # Part 4 service image: python 3.13 (onnxruntime/fastembed wheels), user app uid 999, one uvicorn worker.
 # ENV set here: PYTHONDONTWRITEBYTECODE=1 (no .pyc), PYTHONUNBUFFERED=1 (live logs), PIP_NO_CACHE_DIR=1 (smaller image).
-# Service settings (SERVICE_API_KEYS, MODEL_PROFILE, ...) are not baked in: compose.yaml passes them at run time.
+# Service settings are passed at runtime. The token store is initialized on first boot.
 FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -31,7 +31,8 @@ RUN python main.py --ingest \
 RUN groupadd -r -g 999 app \
  && useradd -m --no-log-init -r -u 999 -g app app \
  && mkdir -p /app/logs \
- && chown -R app:app /app/data/rag /app/logs /app/.models
+ && mkdir -m 0700 /app/.service-auth \
+ && chown -R app:app /app/data/rag /app/logs /app/.models /app/.service-auth
 USER app
 
 EXPOSE 8000

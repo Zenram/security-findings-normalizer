@@ -39,6 +39,7 @@ services:
       FAKE_BACKUP_FAILURE: ${FAKE_BACKUP_FAILURE:-} # MODEL_PROFILE=fake only: the fake-backup tier is down too
     volumes:
       - logs:/app/logs
+      - auth-state:/app/.service-auth
     # Hardening: non-root (the image sets USER app), no capabilities, no privilege gain.
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -64,3 +65,4 @@ services:
 
 volumes:
   logs:
+  auth-state:
