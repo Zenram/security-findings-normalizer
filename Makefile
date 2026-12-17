@@ -3,7 +3,7 @@
 # Uses the project venv when it exists (Python 3.13), otherwise python3 from the active environment.
 PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 
-.PHONY: install run test clean ingest eval-retrieval evals evals-ci lint-testset agent agent-chat mcp-server agent-evals-lint agent-evals agent-report
+.PHONY: install run test clean ingest eval-retrieval evals evals-ci lint-testset agent agent-chat api-chat mcp-server agent-evals-lint agent-evals agent-report
 
 install:
 	$(PYTHON) -m pip install -r requirements.txt
@@ -61,6 +61,10 @@ agent: data/rag/chunks.jsonl
 # Conversation with long-term memory and /up /down feedback:  make agent-chat AGENT_USER=anna TEAM=data
 agent-chat: data/rag/chunks.jsonl
 	$(PYTHON) main.py --agent --chat --as $(TEAM) --user $(AGENT_USER) $(if $(MCP),--mcp)
+
+# Chat over HTTP with the running Part 4 service. Export API_CHAT_TOKEN first.
+api-chat:
+	@$(PYTHON) -m src.service.cli
 
 # The MCP findings server on its own (stdio), for any MCP client:  make mcp-server TEAM=data
 # Client config: mcp.example.json. No key needed.
