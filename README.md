@@ -12,6 +12,8 @@ Offline, a parser handles structured exports and a model extracts findings from 
 
 Run these commands from the repository root.
 
+To replace the bundled findings or add reference documents, follow the [data setup guide](wiki/README.md) before starting the agent or building its service image.
+
 ### Docker API
 
 With Docker running, use Compose to start the API and Redis on `127.0.0.1:8000`. The first build downloads dependencies and the retrieval model. This smoke test uses the `fake` profile, which returns a fixed response without a provider key.
