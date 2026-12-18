@@ -1,9 +1,9 @@
 # AGENTS.md — instructions for coding agents working in this repo
 
-Project: Security Findings Normalizer (capstone). Part 1 extraction, Part 2 RAG,
-Part 3 agent, **Part 4 service (current, branch `part-4-service`)**. Keep this file under one
-page; add a line every time a coding agent gets something wrong (and log it in
-`docs/AGENT_LOG.md`).
+Security Findings Normalizer covers extraction, retrieval, the agent, and the API
+service. Start with the [project README](README.md), [service and data guides](wiki/README.md),
+or [final evaluation report](REPORT.md). Keep this file under one page and record coding
+agent mistakes here and in `docs/AGENT_LOG.md`.
 
 ## Commands (run from the repo root, Python 3.13 `.venv`)
 - Install: `python3.13 -m venv .venv && .venv/bin/pip install -r requirements.txt`
