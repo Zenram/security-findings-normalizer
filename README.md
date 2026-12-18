@@ -83,7 +83,7 @@ Security can draft a ticket for a visible finding and assign it to Data, Dev, or
 |---|---|
 | Does the snapshot contain a match? | The normalized record `linpeas__linpeas_alpine_3.20_sanitized:2` comes from a sanitized LinPEAS version check. It flags a *potentially vulnerable shared host kernel* and lists DevOps as the owner. Use it to route follow-up and verify the host's current patch state. [Normalized finding and scanner evidence](results/corpus/linpeas__linpeas_alpine_3.20_sanitized.json) |
 | What does the CVE mean? | The retrieved advisory passage describes a Linux kernel flaw that can allow a local user to escalate privileges. It supports the explanation of the CVE. [Advisory description](data/corpus/cve/CVE-2022-0847.md#description) |
-| What can the Data team see? | For the same CVE, the findings store reports zero visible records and one hidden by policy. The Data caller can still read the public advisory. To repeat the lookup over HTTP, use a separate Data API key. [Service credentials and request examples](QUICKSTART_PART4.md) |
+| What can the Data team see? | For the same CVE, the findings store reports zero visible records and one hidden by policy. The Data caller can still read the public advisory. To repeat the lookup over HTTP, use a Data RO bearer token. [Service credentials and request examples](QUICKSTART_PART4.md) |
 
 The saved HTTP run includes both caller scopes. Match a response's `trace_id` to its server trace to inspect tool calls, timing, and token use. [HTTP transcript](bench/results/final_core_20261215_release_http/requests.jsonl) · [Server traces and metrics](bench/results/final_core_20261215_release_http/stack_evidence.json)
 
@@ -102,7 +102,7 @@ flowchart LR
     end
 
     subgraph Online["Request path"]
-        client["Client with API key"] --> gateway["Auth, rate limits and input screen"]
+        client["Client with bearer token"] --> gateway["Auth, rate limits and input screen"]
         gateway --> cache{"Redis answer cache"}
         cache -->|Hit| answer["JSON, SSE or job result"]
         cache -->|Miss| agent["Agent with tool and action limits"]
@@ -166,7 +166,7 @@ The cache key incorporates the normalized question, model, system prompt and too
 
 ### Jobs and restarts
 
-`POST /jobs` returns 202 and runs the question in the API process using `BackgroundTasks`. Redis stores job status. On restart, the service marks jobs still in `queued` or `running` as failed and tells the caller to resubmit. The submitting API key controls access to the job.
+`POST /jobs` returns 202 and runs the question in the API process using `BackgroundTasks`. Redis stores job status. On restart, the service marks jobs still in `queued` or `running` as failed and tells the caller to resubmit. The submitting token controls access to the job.
 
 ### Observability
 
@@ -187,7 +187,7 @@ printf 'Authorization: Bearer %s\n' "$API_CHAT_TOKEN" | curl -fsS -H @- http://1
 | Alert | Condition | Who | What to do |
 |---|---|---|---|
 | `provider_errors_high` | at least 20 % of the requests that called the model had their PRIMARY model fail at the provider within 5 minutes, with at least 10 such requests (cache hits do not count; a failure that a backup model rescued counts too, so the alert does not go quiet when failover works) | on-call engineer | open the provider's status page; `grep -E 'model fallback\|model provider failed' logs/errors.log`: `rate_limit` = quota or too many calls, `unavailable`/`timeout` = provider outage; meanwhile answers come from a backup model (slower or weaker, `fallback` in the response) or, if every tier failed, clients get 503 + `Retry-After`; it clears by itself when the window has no failures |
-| `budget_near_limit` | one API key used 80 % of its daily token budget | owner of that key | check `traces.jsonl` for a loop or an unexpected client; raise `DAILY_TOKEN_BUDGET` or stop the client; at 100 % the key gets 429 until 00:00 UTC |
+| `budget_near_limit` | one service token used 80 % of its daily budget | owner of that token | Check `traces.jsonl` for a loop or an unexpected client. Raise `DAILY_TOKEN_BUDGET` or stop the client. At 100 % the token gets 429 until 00:00 UTC. |
 
 When an alert fires, the service records one `ERROR service: ALERT <name> FIRING ...` line in `errors.log` and exposes the active alert in `/metrics`. The table assigns a response role. The tests check when the alert fires and clears. The stack demo includes a scripted outage and a failed connection to Ollama. [Alert tests](tests/test_service_observability.py) · [Recorded alert demo](results/observability/)
 
@@ -535,8 +535,7 @@ mcp.example.json   MCP client config for the findings server (copy, set the path
   re-fetches it as a fallback.
 - Extraction uses `null` or `unknown` for missing values. The answerer is designed to abstain when evidence is missing. Generated answers can still make unsupported claims. [Citation audit](REPORT.md#cited-correctness-and-agent-gate)
 - The system treats source text as untrusted data across all four parts.
-- Part 4: team and user come from the API key, never from the request body; no side effect runs through the API
-  (a ticket comes back as a `pending_action`). The gateway masks PII before downstream processing. [Threat model](#threat-model)
+- Part 4 resolves team and user from the service bearer token. Ticket drafts come back as `pending_action` for human approval. The gateway masks PII before downstream processing. [Threat model](#threat-model)
 
 ## Scope
 
