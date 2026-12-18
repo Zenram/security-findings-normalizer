@@ -12,7 +12,7 @@ Offline, a parser handles structured exports and a model extracts findings from 
 
 Run these commands from the repository root.
 
-To replace the bundled findings or add reference documents, follow the [data setup guide](wiki/README.md) before starting the agent or building its service image.
+To replace the bundled findings or add reference documents, follow the [data setup guide](wiki/README.md#set-up-your-data-for-the-agent) before starting the agent or building its service image.
 
 ### Docker API
 
@@ -47,7 +47,7 @@ Type a question, press Ctrl+C to interrupt a request, or enter `/quit` to exit. 
 
 ### Terminal chat
 
-The chat runs directly in your terminal without Docker or Redis. Set it up with Python 3.13 and Make.
+This entry point runs the agent directly in your terminal with the team and model you select. Set it up with Python 3.13 and Make. Service-issued bearer tokens are for the API terminal chat.
 
 ```bash
 python3.13 -m venv .venv
@@ -64,7 +64,7 @@ make agent-chat TEAM=security AGENT_USER=reviewer
 - `TEAM` sets which internal findings the chat can see. The default `security` can see all findings. `data`, `dev`, and `devops` see their own team's findings. Public CVE advisories are available to every team.
 - `AGENT_USER` is your local chat nickname. Reuse it to load your saved preferences in later sessions.
 
-For local chat without an API key, start Ollama and run these commands.
+For local chat with Ollama, start Ollama and run these commands.
 
 ```bash
 ollama pull qwen3:8b

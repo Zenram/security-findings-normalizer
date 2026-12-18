@@ -39,6 +39,8 @@ export API_CHAT_URL=https://findings.example.com
 
 The client validates the token before showing the question prompt. Ask `What is least privilege?` to verify the connection. With the fake profile, expect a `[fake model]` response, `stop=answered`, a trace ID, and token usage. The service uses the token to determine which findings you can see. Costs appear when the service knows the model price.
 
+To test generated answers with Ollama, switch the service profile to `ollama` and use the same issued token for this stack. To run the host agent directly, use `make agent-chat` with your local model and team settings. The host agent session works without a service token. [Ollama data rehearsal](run-and-verify.md#3-verify-answers-and-citations-with-ollama)
+
 ## Check authentication locally
 
 With the fake-profile service running, send a question without credentials, then use the exported token to check the authenticated caller.
